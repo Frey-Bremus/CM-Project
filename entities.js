@@ -1,10 +1,8 @@
-
 (() => {
   const canvas = document.getElementById("background");
   const ctx = canvas.getContext("2d");
 
   // HTML GAME INTERFACE
-
   const gameUI = document.getElementById("game-ui");
   const dialogueBox = document.getElementById("dialogue-box");
   const dialogueText = document.getElementById("dialogue-text");
@@ -15,80 +13,60 @@
   const HEIGHT = 128;
 
   // BACKGROUND ANIMATION
-
   const BG_COLUMNS = 8;
   const BG_FRAMES = 87;
   const BG_HOLD = 26;
   const BG_DURATION = 60;
 
   // PLAYER SPRITES
-
   const SPRITE_SIZE = 64;
   const SPRITE_COLUMNS = 8;
   const BIGGER_COLUMNS = 8;
 
   // IDLE ANIMATIONS
-
   const IDLE_FRAMES = 7;
   const BIGGER_IDLE_FRAMES = 6;
   const IDLE_DURATION = 250;
 
-  // LEFT HOLD AND LOOP
-
+  // LEFT ANIMATION
   const LEFT_START = 8;
   const LEFT_END = 11;
   const LEFT_LOOP_END = 12;
 
-  // SMALL LEFT RELEASE
-
   const LEFT_RELEASE_START = 12;
   const LEFT_RELEASE_END = 15;
-
-  // BIGGER LEFT RELEASE
 
   const BIGGER_LEFT_RELEASE_START = 11;
   const BIGGER_LEFT_RELEASE_END = 12;
 
-  // RIGHT HOLD AND LOOP
-
+  // RIGHT ANIMATION
   const RIGHT_START = 16;
   const RIGHT_END = 19;
   const RIGHT_LOOP_END = 20;
 
-  // SMALL RIGHT RELEASE
-
   const RIGHT_RELEASE_START = 21;
   const RIGHT_RELEASE_END = 22;
-
-  // BIGGER RIGHT RELEASE
 
   const BIGGER_RIGHT_RELEASE_START = 21;
   const BIGGER_RIGHT_RELEASE_END = 23;
 
-  // BIGGER UP HOLD AND LOOP
-
+  // UP ANIMATION
   const BIGGER_UP_START = 24;
   const BIGGER_UP_END = 27;
   const BIGGER_UP_LOOP_END = 28;
 
-  // BIGGER UP RELEASE
-
   const BIGGER_UP_RELEASE_START = 29;
   const BIGGER_UP_RELEASE_END = 31;
 
-  // BIGGER DOWN HOLD AND LOOP
-
+  // DOWN ANIMATION
   const BIGGER_DOWN_START = 32;
   const BIGGER_DOWN_END = 37;
   const BIGGER_DOWN_LOOP_END = 38;
-
-  // BIGGER DOWN RELEASE
 
   const BIGGER_DOWN_RELEASE_START = 39;
   const BIGGER_DOWN_RELEASE_END = 41;
 
   // SPEED SETTINGS
-
   const SPEED = 65;
   const ABSORB_DURATION = 400;
   const ROOM_FRAME_DURATION = 300;
@@ -96,7 +74,6 @@
   const keys = new Set();
 
   // LOAD IMAGES
-
   function loadImage(path) {
     const image = new Image();
 
@@ -105,7 +82,6 @@
     };
 
     image.src = path;
-
     return image;
   }
 
@@ -125,10 +101,16 @@
     "images/Left and Right Node Room.png"
   );
 
+  const puzzleBackground = loadImage(
+    "images/Shapes Puzzle.png"
+  );
+
+  const shapesSheet = loadImage(
+    "images/Shapes.png"
+  );
+
   // ROOM VARIABLES
-
   let roomEnteredAt = 0;
-
   let leftDoorOpened = false;
   let rightDoorOpened = false;
 
@@ -153,7 +135,6 @@
   };
 
   // GAME VARIABLES
-
   let gameStarted = false;
   let currentRoom = "center";
 
@@ -177,35 +158,343 @@
   let lastDoorInteraction = 0;
 
   // TUTORIAL VARIABLES
-
   let tutorialStep = 0;
   let tutorialMoved = false;
 
   let verticalTutorialMoved = false;
   let verticalTutorialShownAt = null;
 
-  // PLAYER SIZE
+  // SHAPES PUZZLE VARIABLES
+  let puzzleActive = false;
+  let puzzleShapes = [];
+  let draggedShape = null;
+  let dragPointer = null;
+  let dragOffsetX = 0;
+  let dragOffsetY = 0;
 
+  const SHAPE_SIZE = 34;
+
+  const shapeNames = [
+    "square",
+    "circle",
+    "diamond",
+    "star"
+  ];
+
+  // OPEN SHAPES PUZZLE
+  function openShapesPuzzle() {
+    puzzleActive = true;
+
+    keys.clear();
+
+    draggedShape = null;
+    dragPointer = null;
+
+    const positions = [
+      { x: 32, y: 80 },
+      { x: 96, y: 98 },
+      { x: 160, y: 80 },
+      { x: 224, y: 98 }
+    ];
+
+    // RANDOMIZE STARTING POSITIONS
+    for (let i = positions.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+
+      [positions[i], positions[j]] =
+        [positions[j], positions[i]];
+    }
+
+    puzzleShapes = shapeNames.map((name, index) => ({
+      name: name,
+      index: index,
+      x: positions[index].x,
+      y: positions[index].y,
+      startX: positions[index].x,
+      startY: positions[index].y,
+      placed: false
+    }));
+
+    dialogueBox.classList.add("hidden");
+    nodeCounter.classList.add("hidden");
+
+    canvas.style.cursor = "grab";
+    canvas.style.touchAction = "none";
+  }
+
+  // DRAW SHAPES PUZZLE
+  function drawShapesPuzzle() {
+    ctx.imageSmoothingEnabled = false;
+
+    ctx.clearRect(0, 0, WIDTH, HEIGHT);
+
+    ctx.fillStyle = "#302337";
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+    if (
+      puzzleBackground.complete &&
+      puzzleBackground.naturalWidth
+    ) {
+      ctx.drawImage(
+        puzzleBackground,
+        0,
+        0,
+        WIDTH,
+        HEIGHT
+      );
+    }
+
+    for (const shape of puzzleShapes) {
+      if (shape !== draggedShape) {
+        drawPuzzleShape(shape);
+      }
+    }
+
+    // DRAW DRAGGED SHAPE ON TOP
+    if (draggedShape) {
+      drawPuzzleShape(draggedShape);
+    }
+  }
+
+  // DRAW INDIVIDUAL SHAPE
+  function drawPuzzleShape(shape) {
+    if (
+      !shapesSheet.complete ||
+      !shapesSheet.naturalWidth
+    ) {
+      return;
+    }
+
+    const frameWidth = shapesSheet.naturalWidth / 4;
+    const frameHeight = shapesSheet.naturalHeight;
+
+    ctx.imageSmoothingEnabled = false;
+
+    ctx.drawImage(
+      shapesSheet,
+      shape.index * frameWidth,
+      0,
+      frameWidth,
+      frameHeight,
+      Math.round(shape.x - SHAPE_SIZE / 2),
+      Math.round(shape.y - SHAPE_SIZE / 2),
+      SHAPE_SIZE,
+      SHAPE_SIZE
+    );
+  }
+
+  // CONVERT MOUSE POSITION TO CANVAS POSITION
+  function getPuzzlePointer(event) {
+    const rect = canvas.getBoundingClientRect();
+
+    return {
+      x: (event.clientX - rect.left) *
+        WIDTH / rect.width,
+
+      y: (event.clientY - rect.top) *
+        HEIGHT / rect.height
+    };
+  }
+
+  // CHECK CORRECT SHAPE REGION
+  function isCorrectShapePosition(shape) {
+    const quarterWidth = WIDTH / 4;
+
+    const regionStart =
+      shape.index * quarterWidth;
+
+    const regionEnd =
+      regionStart + quarterWidth;
+
+    return (
+      shape.x >= regionStart &&
+      shape.x < regionEnd &&
+      shape.y >= 0 &&
+      shape.y < HEIGHT / 3
+    );
+  }
+
+  // SNAP SHAPE INTO ITS HOLE
+  function snapShape(shape) {
+    const targetX = [
+      26.5,
+      94,
+      163,
+      230
+    ];
+
+    shape.x = targetX[shape.index];
+    shape.y = 26;
+    shape.placed = true;
+  }
+
+  // FINISH SHAPES PUZZLE
+  function completeShapesPuzzle() {
+    puzzleActive = false;
+
+    draggedShape = null;
+    dragPointer = null;
+
+    keys.clear();
+
+    canvas.style.cursor = "pointer";
+    canvas.style.touchAction = "";
+
+    nodeCounter.classList.remove("hidden");
+
+    startAbsorption(
+      rooms.left,
+      performance.now()
+    );
+
+    showMessage(
+      "Shapes puzzle completed! Node collected!"
+    );
+  }
+
+  // START DRAGGING
+  canvas.addEventListener("pointerdown", event => {
+    if (!puzzleActive || draggedShape) return;
+
+    if (event.button !== 0) return;
+
+    event.preventDefault();
+
+    const pointer = getPuzzlePointer(event);
+
+    for (let i = puzzleShapes.length - 1; i >= 0; i--) {
+      const shape = puzzleShapes[i];
+
+      if (shape.placed) continue;
+
+      const insideShape =
+        Math.abs(pointer.x - shape.x) <= SHAPE_SIZE / 2 &&
+        Math.abs(pointer.y - shape.y) <= SHAPE_SIZE / 2;
+
+      if (insideShape) {
+        draggedShape = shape;
+        dragPointer = event.pointerId;
+
+        dragOffsetX = pointer.x - shape.x;
+        dragOffsetY = pointer.y - shape.y;
+
+        canvas.style.cursor = "grabbing";
+
+        canvas.setPointerCapture(event.pointerId);
+
+        break;
+      }
+    }
+  });
+
+  // MOVE DRAGGED SHAPE
+  canvas.addEventListener("pointermove", event => {
+    if (
+      !puzzleActive ||
+      !draggedShape ||
+      event.pointerId !== dragPointer
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+
+    const pointer = getPuzzlePointer(event);
+
+    draggedShape.x = Math.max(
+      SHAPE_SIZE / 2,
+      Math.min(
+        WIDTH - SHAPE_SIZE / 2,
+        pointer.x - dragOffsetX
+      )
+    );
+
+    draggedShape.y = Math.max(
+      SHAPE_SIZE / 2,
+      Math.min(
+        HEIGHT - SHAPE_SIZE / 2,
+        pointer.y - dragOffsetY
+      )
+    );
+  });
+
+  // DROP SHAPE
+  canvas.addEventListener("pointerup", event => {
+    if (
+      !puzzleActive ||
+      !draggedShape ||
+      event.pointerId !== dragPointer
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+
+    if (isCorrectShapePosition(draggedShape)) {
+      snapShape(draggedShape);
+
+    } else {
+      draggedShape.x = draggedShape.startX;
+      draggedShape.y = draggedShape.startY;
+    }
+
+    draggedShape = null;
+    dragPointer = null;
+
+    canvas.style.cursor = "grab";
+
+    if (canvas.hasPointerCapture(event.pointerId)) {
+      canvas.releasePointerCapture(event.pointerId);
+    }
+
+    // ALL FOUR SHAPES MUST BE CORRECT
+    if (puzzleShapes.every(shape => shape.placed)) {
+      completeShapesPuzzle();
+    }
+  });
+
+  // CANCEL DRAGGING
+  canvas.addEventListener("pointercancel", event => {
+    if (
+      !puzzleActive ||
+      !draggedShape ||
+      event.pointerId !== dragPointer
+    ) {
+      return;
+    }
+
+    draggedShape.x = draggedShape.startX;
+    draggedShape.y = draggedShape.startY;
+
+    draggedShape = null;
+    dragPointer = null;
+
+    canvas.style.cursor = "grab";
+  });
+
+  // PLAYER SIZE
   function playerSize() {
     return SPRITE_SIZE;
   }
 
   // CHECK WHETHER PLAYER HAS TRANSFORMED
-
   function isBigger() {
     return nodesCollected >= 2;
   }
 
   // SHOW DIALOGUE MESSAGE
-
   function showMessage(text) {
     message = text;
     messageUntil = performance.now() + 4000;
   }
 
   // UPDATE HTML INTERFACE
-
   function updateUI(now) {
+    if (puzzleActive) {
+      nodeCounter.classList.add("hidden");
+      dialogueBox.classList.add("hidden");
+      return;
+    }
 
     nodeCount.textContent = nodesCollected;
 
@@ -217,10 +506,14 @@
 
     let displayMessage = "";
 
-    // VERTICAL TUTORIAL HAS PRIORITY
+    // SHOW PUZZLE COMPLETION BEFORE VERTICAL TUTORIAL
+    if (
+      now <= messageUntil &&
+      message === "Shapes puzzle completed! Node collected!"
+    ) {
+      displayMessage = message;
 
-    if (isBigger() && !verticalTutorialMoved) {
-
+    } else if (isBigger() && !verticalTutorialMoved) {
       displayMessage =
         "Use W/S or UP/DOWN to move vertically";
 
@@ -229,21 +522,15 @@
       }
 
     } else if (now <= messageUntil) {
-
       displayMessage = message;
-
     }
 
     // OTHER TUTORIAL MESSAGES
-
     if (!displayMessage) {
-
       if (tutorialStep === 0) {
-
         displayMessage = "Press SPACE to skip";
 
       } else if (tutorialStep === 1) {
-
         displayMessage =
           "Use A/D or LEFT/RIGHT to move";
 
@@ -253,28 +540,21 @@
         !(currentRoom === "left" && leftDoorOpened) &&
         !(currentRoom === "right" && rightDoorOpened)
       ) {
-
         displayMessage = "Press SPACE to interact";
-
       }
     }
 
     if (displayMessage) {
-
       dialogueText.textContent = displayMessage;
       dialogueBox.classList.remove("hidden");
 
     } else {
-
       dialogueBox.classList.add("hidden");
-
     }
   }
 
   // UPDATE TUTORIAL
-
   function updateTutorial() {
-
     if (tutorialStep === 0 && backgroundFinished) {
       tutorialStep = 1;
     }
@@ -285,16 +565,13 @@
   }
 
   // ROOM TRANSITIONS
-
   function changeRoom(room) {
-
     const size = playerSize();
 
     currentRoom = room;
     roomEnteredAt = performance.now();
 
     if (room === "left") {
-
       playerX = WIDTH - size - 4;
 
       if (!rooms.left.collected) {
@@ -302,7 +579,6 @@
       }
 
     } else if (room === "right") {
-
       playerX = 4;
 
       if (!rooms.right.collected) {
@@ -310,28 +586,28 @@
       }
 
     } else {
-
       playerX = 96;
-
     }
 
     keys.clear();
   }
 
   // DRAW BACKGROUND
-
   function drawBackground(now) {
-
     // CENTER ROOM
-
     if (currentRoom === "center") {
-
-      if (!background.complete || !background.naturalWidth) {
+      if (
+        !background.complete ||
+        !background.naturalWidth
+      ) {
         return;
       }
 
       const col = backgroundFrame % BG_COLUMNS;
-      const row = Math.floor(backgroundFrame / BG_COLUMNS);
+
+      const row = Math.floor(
+        backgroundFrame / BG_COLUMNS
+      );
 
       ctx.drawImage(
         background,
@@ -349,8 +625,10 @@
     }
 
     // LEFT AND RIGHT ROOMS
-
-    if (!roomSheet.complete || !roomSheet.naturalWidth) {
+    if (
+      !roomSheet.complete ||
+      !roomSheet.naturalWidth
+    ) {
       return;
     }
 
@@ -359,20 +637,17 @@
     const row = currentRoom === "left" ? 0 : 1;
 
     // NODE IDLE ANIMATION
-
     let column = Math.floor(
       Math.max(0, now - roomEnteredAt) /
       ROOM_FRAME_DURATION
     ) % 4;
 
     // NODE COLLECTED
-
     if (room.collected || room.absorbing) {
       column = 4;
     }
 
     // DOOR OPENED
-
     if (
       (currentRoom === "left" && leftDoorOpened) ||
       (currentRoom === "right" && rightDoorOpened)
@@ -394,9 +669,7 @@
   }
 
   // DRAW PLAYER
-
   function drawPlayer() {
-
     const bigger = isBigger();
 
     const sheet = bigger
@@ -439,62 +712,48 @@
   }
 
   // RESET CURRENT ANIMATION
-
   function resetSpriteAnimation() {
-
     idleTime = 0;
 
     const bigger = isBigger();
 
     if (spriteMode === "left") {
-
       spriteFrame = LEFT_START;
 
     } else if (spriteMode === "leftRelease") {
-
       spriteFrame = bigger
         ? BIGGER_LEFT_RELEASE_START
         : LEFT_RELEASE_START;
 
     } else if (spriteMode === "right") {
-
       spriteFrame = RIGHT_START;
 
     } else if (spriteMode === "rightRelease") {
-
       spriteFrame = bigger
         ? BIGGER_RIGHT_RELEASE_START
         : RIGHT_RELEASE_START;
 
     } else if (spriteMode === "up" && bigger) {
-
       spriteFrame = BIGGER_UP_START;
 
     } else if (spriteMode === "upRelease" && bigger) {
-
       spriteFrame = BIGGER_UP_RELEASE_START;
 
     } else if (spriteMode === "down" && bigger) {
-
       spriteFrame = BIGGER_DOWN_START;
 
     } else if (spriteMode === "downRelease" && bigger) {
-
       spriteFrame = BIGGER_DOWN_RELEASE_START;
 
     } else {
-
       spriteMode = "idle";
       facing = "right";
       spriteFrame = 0;
-
     }
   }
 
   // CHANGE SPRITE ANIMATION
-
   function setSpriteMode(mode) {
-
     if (spriteMode === mode) return;
 
     spriteMode = mode;
@@ -503,167 +762,119 @@
   }
 
   // UPDATE SPRITE ANIMATION
-
   function updateSprite(delta) {
-
     idleTime += delta * 1000;
 
     const bigger = isBigger();
 
     while (idleTime >= IDLE_DURATION) {
-
       idleTime -= IDLE_DURATION;
 
       // LEFT HOLD AND LOOP
-
       if (spriteMode === "left") {
-
         if (spriteFrame < LEFT_END) {
-
           spriteFrame++;
 
         } else {
-
           spriteFrame =
             spriteFrame === LEFT_END
               ? LEFT_LOOP_END
               : LEFT_END;
-
         }
 
       // LEFT RELEASE
-
       } else if (spriteMode === "leftRelease") {
-
         const end = bigger
           ? BIGGER_LEFT_RELEASE_END
           : LEFT_RELEASE_END;
 
         if (spriteFrame < end) {
-
           spriteFrame++;
 
         } else {
-
           setSpriteMode("idle");
-
         }
 
       // RIGHT HOLD AND LOOP
-
       } else if (spriteMode === "right") {
-
         if (spriteFrame < RIGHT_END) {
-
           spriteFrame++;
 
         } else {
-
           spriteFrame =
             spriteFrame === RIGHT_END
               ? RIGHT_LOOP_END
               : RIGHT_END;
-
         }
 
       // RIGHT RELEASE
-
       } else if (spriteMode === "rightRelease") {
-
         const end = bigger
           ? BIGGER_RIGHT_RELEASE_END
           : RIGHT_RELEASE_END;
 
         if (spriteFrame < end) {
-
           spriteFrame++;
 
         } else {
-
           setSpriteMode("idle");
-
         }
 
       // UP HOLD AND LOOP
-
       } else if (spriteMode === "up" && bigger) {
-
         if (spriteFrame < BIGGER_UP_END) {
-
           spriteFrame++;
 
         } else {
-
           spriteFrame =
             spriteFrame === BIGGER_UP_END
               ? BIGGER_UP_LOOP_END
               : BIGGER_UP_END;
-
         }
 
       // UP RELEASE
-
       } else if (spriteMode === "upRelease" && bigger) {
-
         if (spriteFrame < BIGGER_UP_RELEASE_END) {
-
           spriteFrame++;
 
         } else {
-
           setSpriteMode("idle");
-
         }
 
       // DOWN HOLD AND LOOP
-
       } else if (spriteMode === "down" && bigger) {
-
         if (spriteFrame < BIGGER_DOWN_END) {
-
           spriteFrame++;
 
         } else {
-
           spriteFrame =
             spriteFrame === BIGGER_DOWN_END
               ? BIGGER_DOWN_LOOP_END
               : BIGGER_DOWN_END;
-
         }
 
       // DOWN RELEASE
-
       } else if (spriteMode === "downRelease" && bigger) {
-
         if (spriteFrame < BIGGER_DOWN_RELEASE_END) {
-
           spriteFrame++;
 
         } else {
-
           setSpriteMode("idle");
-
         }
 
       // IDLE ANIMATION
-
       } else {
-
         const frameCount = bigger
           ? BIGGER_IDLE_FRAMES
           : IDLE_FRAMES;
 
         spriteFrame = (spriteFrame + 1) % frameCount;
-
       }
     }
   }
 
   // ABSORPTION ANIMATION
-
   function drawAbsorption(now) {
-
     if (currentRoom === "center") return;
 
     const room = rooms[currentRoom];
@@ -705,9 +916,7 @@
   }
 
   // CHECK IF PLAYER IS NEAR A DOOR
-
   function nearDoor() {
-
     if (currentRoom === "center") return false;
 
     const room = rooms[currentRoom];
@@ -721,9 +930,7 @@
   }
 
   // START ABSORPTION
-
   function startAbsorption(room, now) {
-
     if (room.collected || room.absorbing) return;
 
     room.absorbing = true;
@@ -731,9 +938,7 @@
   }
 
   // FINISH ABSORPTION
-
   function finishAbsorption(room) {
-
     const wasBigger = isBigger();
 
     room.absorbing = false;
@@ -744,49 +949,45 @@
     nodeCount.textContent = nodesCollected;
 
     // TRANSFORM AFTER COLLECTING TWO NODES
-
     if (wasBigger !== isBigger()) {
-
       resetSpriteAnimation();
-
-      // ACTIVATE VERTICAL MOVEMENT TUTORIAL
 
       verticalTutorialMoved = false;
       verticalTutorialShownAt = null;
 
-      // REMOVE PREVIOUS MESSAGE
-
       message = "";
       messageUntil = 0;
+    }
 
-    } else if (room === rooms.left) {
+    if (room === rooms.left) {
+      showMessage(
+        "Shapes puzzle completed! Node collected!"
+      );
 
-      showMessage("Shapes puzzle completed!");
-
-    } else if (room === rooms.right) {
-
-      showMessage("Simon Says puzzle completed!");
-
+    } else if (
+      room === rooms.right &&
+      wasBigger === isBigger()
+    ) {
+      showMessage(
+        "Simon Says puzzle completed!"
+      );
     }
   }
 
   // UPDATE GAME
-
   function update(delta, now) {
+    // PAUSE NORMAL GAMEPLAY DURING PUZZLE
+    if (puzzleActive) return;
 
     // CENTER ROOM OPENING ANIMATION
-
     if (currentRoom === "center" && !backgroundFinished) {
-
       backgroundTime += delta * 1000;
 
       while (backgroundTime >= BG_DURATION) {
-
         backgroundTime -= BG_DURATION;
         backgroundFrame++;
 
         if (backgroundFrame >= BG_FRAMES) {
-
           backgroundFrame = BG_HOLD;
           backgroundFinished = true;
           backgroundTime = 0;
@@ -799,7 +1000,6 @@
     }
 
     // MOVEMENT KEYS
-
     const left =
       keys.has("ArrowLeft") || keys.has("KeyA");
 
@@ -815,7 +1015,6 @@
       (keys.has("ArrowDown") || keys.has("KeyS"));
 
     // HORIZONTAL MOVEMENT TUTORIAL
-
     if (left !== right) {
       tutorialMoved = true;
     }
@@ -823,63 +1022,50 @@
     const previousY = playerY;
 
     // PLAYER MOVEMENT AND ANIMATIONS
-
     if (left && !right) {
-
       playerX -= SPEED * delta;
       facing = "left";
 
       setSpriteMode("left");
 
     } else if (right && !left) {
-
       playerX += SPEED * delta;
       facing = "right";
 
       setSpriteMode("right");
 
     } else if (up && !down) {
-
       playerY -= SPEED * delta;
       facing = "up";
 
       setSpriteMode("up");
 
     } else if (down && !up) {
-
       playerY += SPEED * delta;
       facing = "down";
 
       setSpriteMode("down");
 
     } else if (spriteMode === "left") {
-
       setSpriteMode("leftRelease");
 
     } else if (spriteMode === "right") {
-
       setSpriteMode("rightRelease");
 
     } else if (spriteMode === "up") {
-
       setSpriteMode("upRelease");
 
     } else if (spriteMode === "down") {
-
       setSpriteMode("downRelease");
-
     }
 
     // VERTICAL MOVEMENT BOUNDARIES
-
     playerY = Math.max(
       0,
       Math.min(77, playerY)
     );
 
     // COMPLETE VERTICAL TUTORIAL
-    // Keep the instruction visible for at least 2 seconds.
-
     if (
       isBigger() &&
       !verticalTutorialMoved &&
@@ -887,77 +1073,55 @@
       now - verticalTutorialShownAt >= 2000 &&
       playerY !== previousY
     ) {
-
       verticalTutorialMoved = true;
-
     }
 
     // PRESERVE ORIGINAL ANIMATION SPEED
-
     updateSprite(delta * 2);
 
     const size = playerSize();
 
     // CENTER ROOM TRANSITIONS
-
     if (currentRoom === "center") {
-
       if (playerX <= 0) {
-
         changeRoom("left");
 
       } else if (playerX + size >= WIDTH) {
-
         changeRoom("right");
-
       }
     }
 
     // LEFT ROOM TRANSITION
-
     else if (currentRoom === "left") {
-
       if (playerX + size >= WIDTH) {
-
         currentRoom = "center";
         playerX = 4;
         keys.clear();
 
       } else {
-
         playerX = Math.max(0, playerX);
-
       }
     }
 
     // RIGHT ROOM TRANSITION
-
     else if (currentRoom === "right") {
-
       if (playerX <= 0) {
-
         currentRoom = "center";
         playerX = WIDTH - size - 4;
         keys.clear();
 
       } else {
-
         playerX = Math.min(WIDTH - size, playerX);
-
       }
     }
 
     // FINISH ACTIVE NODE ABSORPTION
-
     for (const room of Object.values(rooms)) {
-
       if (
         room.absorbing &&
         now - room.absorbStart >= ABSORB_DURATION
       ) {
-
         finishAbsorption(room);
-
       }
     }
 
@@ -969,26 +1133,28 @@
       playerX + playerSize() / 2;
 
     // NODE COLLECTION
-
     if (!room.collected && !room.absorbing) {
-
       if (Math.abs(playerCenter - room.nodeX) < 15) {
 
-        startAbsorption(room, now);
+        // LEFT NODE OPENS SHAPES PUZZLE
+        if (currentRoom === "left") {
+          openShapesPuzzle();
+          return;
 
+        // RIGHT NODE PRESERVES EXISTING BEHAVIOR
+        } else {
+          startAbsorption(room, now);
+        }
       }
     }
 
     // DOOR INTERACTION
-
     if (
       keys.has("Space") &&
       now - lastDoorInteraction > 600 &&
       nearDoor()
     ) {
-
       if (nodesCollected < 2) {
-
         showMessage(
           "Collect 2 nodes to break through!"
         );
@@ -997,7 +1163,6 @@
         currentRoom === "left" &&
         !leftDoorOpened
       ) {
-
         leftDoorOpened = true;
 
         showMessage(
@@ -1008,13 +1173,11 @@
         currentRoom === "right" &&
         !rightDoorOpened
       ) {
-
         rightDoorOpened = true;
 
         showMessage(
           "Breakthrough successful! Dev note: Game unfinished."
         );
-
       }
 
       lastDoorInteraction = now;
@@ -1023,12 +1186,16 @@
   }
 
   // DRAW GAME
-
   function draw(now) {
-
     ctx.imageSmoothingEnabled = false;
 
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
+
+    // DRAW PUZZLE INSTEAD OF NORMAL ROOM
+    if (puzzleActive) {
+      drawShapesPuzzle();
+      return;
+    }
 
     drawBackground(now);
 
@@ -1036,17 +1203,13 @@
       currentRoom !== "center" ||
       backgroundFinished
     ) {
-
       drawPlayer();
       drawAbsorption(now);
-
     }
   }
 
   // GAME LOOP
-
   function animate(now) {
-
     if (!gameStarted) return;
 
     const delta = Math.min(
@@ -1065,15 +1228,15 @@
   }
 
   // START GAME
-
   canvas.addEventListener("hive:start", () => {
-
     if (gameStarted) return;
 
     gameStarted = true;
 
     canvas.width = WIDTH;
     canvas.height = HEIGHT;
+
+    ctx.imageSmoothingEnabled = false;
 
     currentRoom = "center";
 
@@ -1099,27 +1262,30 @@
     messageUntil = 0;
     lastDoorInteraction = 0;
 
-    // RESET TUTORIAL
+    // RESET PUZZLE
+    puzzleActive = false;
+    puzzleShapes = [];
+    draggedShape = null;
+    dragPointer = null;
 
+    canvas.style.cursor = "pointer";
+
+    // RESET TUTORIAL
     tutorialStep = 0;
     tutorialMoved = false;
     verticalTutorialMoved = false;
     verticalTutorialShownAt = null;
 
     // RESET ROOMS
-
     for (const room of Object.values(rooms)) {
-
       room.collected = false;
       room.absorbing = false;
       room.absorbStart = 0;
-
     }
 
     keys.clear();
 
     // RESET HTML INTERFACE
-
     nodeCount.textContent = "0";
     dialogueText.textContent = "";
 
@@ -1133,10 +1299,8 @@
   });
 
   // KEYBOARD CONTROLS
-
   window.addEventListener("keydown", event => {
-
-    if (!gameStarted) return;
+    if (!gameStarted || puzzleActive) return;
 
     if ([
       "ArrowLeft",
@@ -1149,20 +1313,16 @@
       "KeyS",
       "Space"
     ].includes(event.code)) {
-
       event.preventDefault();
       keys.add(event.code);
-
     }
 
     // SKIP OPENING ANIMATION
-
     if (
       event.code === "Space" &&
       currentRoom === "center" &&
       !backgroundFinished
     ) {
-
       event.preventDefault();
 
       backgroundFrame = BG_HOLD;
@@ -1176,15 +1336,19 @@
   });
 
   window.addEventListener("keyup", event => {
-
     keys.delete(event.code);
-
   });
 
   window.addEventListener("blur", () => {
-
     keys.clear();
 
+    if (draggedShape) {
+      draggedShape.x = draggedShape.startX;
+      draggedShape.y = draggedShape.startY;
+
+      draggedShape = null;
+      dragPointer = null;
+    }
   });
 
 })();
