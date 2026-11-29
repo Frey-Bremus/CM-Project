@@ -9,6 +9,12 @@
   const nodeCount = document.getElementById("node-count");
   const nodeCounter = document.getElementById("node-counter");
 
+  // SIMON SAYS HTML INTERFACE
+  const simonUI = document.getElementById("simon-puzzle");
+  const simonInstruction = document.getElementById("simon-instruction");
+  const simonProgress = document.getElementById("simon-progress");
+  const simonButtons = simonUI.querySelectorAll(".simon-key");
+
   const WIDTH = 256;
   const HEIGHT = 128;
 
@@ -72,6 +78,140 @@
   const ROOM_FRAME_DURATION = 300;
 
   const keys = new Set();
+
+    // SIMON SAYS PUZZLE
+  const SIMON_KEYS = ["KeyW", "KeyA", "KeyS", "KeyD"];
+  const SIMON_LENGTH = 5;
+  const SIMON_SPEED = 800;
+
+  let simonActive = false;
+  let simonSequence = [];
+  let simonIndex = 0;
+  let simonStart = 0;
+  let simonPhase = "watch";
+  let simonFlash = "";
+  let simonFlashUntil = 0;
+
+  function openSimonPuzzle(now) {
+    simonActive = true;
+    simonUI.hidden = false;
+    simonFlash = "";
+    simonFlashUntil = 0;
+    simonProgress.replaceChildren();
+    for (let i = 0; i < SIMON_LENGTH; i++) {
+      const dot = document.createElement("div");
+      dot.className = "simon-dot";
+      simonProgress.appendChild(dot);
+    }
+    simonSequence = Array.from(
+      { length: SIMON_LENGTH },
+      () => SIMON_KEYS[
+        Math.floor(Math.random() * SIMON_KEYS.length)
+      ]
+    );
+
+    simonIndex = 0;
+    simonStart = now;
+    simonPhase = "watch";
+
+    keys.clear();
+
+    dialogueBox.classList.add("hidden");
+    nodeCounter.classList.add("hidden");
+  }
+
+  function updateSimon(now) {
+    if (
+      simonPhase === "watch" &&
+      now - simonStart >= 1000 + SIMON_LENGTH * SIMON_SPEED
+    ) {
+      simonPhase = "repeat";
+
+    } else if (
+      simonPhase === "wrong" &&
+      now - simonStart >= 1500
+    ) {
+      simonIndex = 0;
+      simonPhase = "watch";
+      simonStart = now;
+
+    } else if (
+      simonPhase === "success" &&
+      now - simonStart >= 1000
+    ) {
+      simonActive = false;
+      simonUI.hidden = true;
+      keys.clear();
+
+      startAbsorption(rooms.right, now);
+    }
+  }
+
+  function handleSimonKey(event) {
+    event.preventDefault();
+
+    if (event.repeat || simonPhase !== "repeat") return;
+
+    const arrowKeys = {
+      ArrowUp: "KeyW",
+      ArrowLeft: "KeyA",
+      ArrowDown: "KeyS",
+      ArrowRight: "KeyD"
+    };
+
+    const code = arrowKeys[event.code] || event.code;
+
+    if (!SIMON_KEYS.includes(code)) return;
+
+    simonFlash = code;
+    simonFlashUntil = performance.now() + 180;
+
+    if (code === simonSequence[simonIndex]) {
+      simonIndex++;
+
+      if (simonIndex === simonSequence.length) {
+        simonPhase = "success";
+        simonStart = performance.now();
+      }
+
+    } else {
+      simonPhase = "wrong";
+      simonStart = performance.now();
+    }
+  }
+
+  // UPDATE SIMON SAYS HTML (NO CANVAS DRAWING)
+  function drawSimonPuzzle(now) {
+    let instruction = "";
+    let activeKey = "";
+
+    if (simonPhase === "watch") {
+      instruction = "Memorize the sequence";
+      const elapsed = now - simonStart - 1000;
+      const index = Math.floor(elapsed / SIMON_SPEED);
+      if (elapsed >= 0 && index < simonSequence.length &&
+          elapsed % SIMON_SPEED < 550) {
+        activeKey = simonSequence[index];
+      }
+    } else if (simonPhase === "repeat") {
+      instruction = "Repeat the sequence";
+      if (now < simonFlashUntil) activeKey = simonFlash;
+    } else if (simonPhase === "wrong") {
+      instruction = "Incorrect! Try again.";
+    } else if (simonPhase === "success") {
+      instruction = "Puzzle completed!";
+      if (now < simonFlashUntil) activeKey = simonFlash;
+    }
+
+    simonInstruction.textContent = instruction;
+    simonUI.classList.toggle("wrong", simonPhase === "wrong");
+    simonButtons.forEach(button => {
+      button.classList.toggle("active", button.dataset.key === activeKey);
+    });
+    Array.from(simonProgress.children).forEach((dot, i) => {
+      dot.classList.toggle("correct", i < simonIndex);
+    });
+  }
 
   // LOAD IMAGES
   function loadImage(path) {
@@ -490,7 +630,7 @@
 
   // UPDATE HTML INTERFACE
   function updateUI(now) {
-    if (puzzleActive) {
+    if (puzzleActive || simonActive) {
       nodeCounter.classList.add("hidden");
       dialogueBox.classList.add("hidden");
       return;
@@ -977,6 +1117,11 @@
   // UPDATE GAME
   function update(delta, now) {
     // PAUSE NORMAL GAMEPLAY DURING PUZZLE
+    if (simonActive) {
+      updateSimon(now);
+      return;
+    }
+
     if (puzzleActive) return;
 
     // CENTER ROOM OPENING ANIMATION
@@ -1143,7 +1288,8 @@
 
         // RIGHT NODE PRESERVES EXISTING BEHAVIOR
         } else {
-          startAbsorption(room, now);
+          openSimonPuzzle(now);
+          return;
         }
       }
     }
@@ -1186,12 +1332,16 @@
   }
 
   // DRAW GAME
-  function draw(now) {
+    function draw(now) {
     ctx.imageSmoothingEnabled = false;
 
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
 
-    // DRAW PUZZLE INSTEAD OF NORMAL ROOM
+    if (simonActive) {
+      drawSimonPuzzle(now);
+      return;
+    }
+
     if (puzzleActive) {
       drawShapesPuzzle();
       return;
@@ -1263,6 +1413,16 @@
     lastDoorInteraction = 0;
 
     // RESET PUZZLE
+
+    simonActive = false;
+    simonSequence = [];
+    simonIndex = 0;
+    simonStart = 0;
+    simonPhase = "watch";
+    simonFlash = "";
+    simonFlashUntil = 0;
+    simonUI.hidden = true;
+
     puzzleActive = false;
     puzzleShapes = [];
     draggedShape = null;
@@ -1300,7 +1460,14 @@
 
   // KEYBOARD CONTROLS
   window.addEventListener("keydown", event => {
-    if (!gameStarted || puzzleActive) return;
+    if (!gameStarted) return;
+
+    if (simonActive) {
+      handleSimonKey(event);
+      return;
+    }
+
+    if (puzzleActive) return;
 
     if ([
       "ArrowLeft",

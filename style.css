@@ -19,6 +19,8 @@ body {
     justify-content: center;
     align-items: center;
     overflow: hidden;
+
+    font-family: "Press Start 2P", monospace;
 }
 
 /* GAME CONTAINER */
@@ -26,6 +28,7 @@ body {
 #game-container {
     position: relative;
     width: min(100vw, 200vh);
+    container-type: inline-size;
 }
 
 /* GAME CANVAS */
@@ -86,8 +89,147 @@ body {
     text-align: center;
 }
 
+/* SIMON SAYS PUZZLE */
+
+#simon-puzzle {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+
+    background: #101625;
+    color: #bde8ff;
+
+    font-family: "Press Start 2P", monospace;
+
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+
+    gap: 2.5cqw;
+    padding: 3cqw;
+
+    border: 3px solid #76b8dc;
+
+    text-align: center;
+}
+
+/* SIMON SAYS TITLE */
+
+#simon-puzzle h2 {
+    color: #bde8ff;
+
+    font-size: clamp(10px, 3cqw, 40px);
+    line-height: 1.5;
+    letter-spacing: 2px;
+
+    margin: 0;
+}
+
+/* PUZZLE INSTRUCTIONS */
+
+#simon-instruction {
+    color: white;
+
+    font-size: clamp(6px, 1.5cqw, 20px);
+    line-height: 1.8;
+
+    margin: 0;
+}
+
+/* PUZZLE KEY CONTAINER */
+
+.simon-keys {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+
+    gap: 2cqw;
+}
+
+/* INDIVIDUAL PUZZLE KEYS */
+
+.simon-key {
+    width: 10cqw;
+    height: 10cqw;
+
+    display: flex;
+    justify-content: center;
+    align-items: center;
+
+    background: #1b2c46;
+
+    border: 3px solid #76b8dc;
+    box-shadow: 4px 4px 0 #080b12;
+
+    color: #bde8ff;
+
+    font-family: "Press Start 2P", monospace;
+    font-size: clamp(10px, 3cqw, 40px);
+
+    user-select: none;
+}
+
+/* HIGHLIGHTED PUZZLE KEY */
+
+.simon-key.active {
+    background: #76b8dc;
+    color: #101625;
+
+    border-color: #bde8ff;
+
+    box-shadow:
+        0 0 15px #76b8dc,
+        4px 4px 0 #080b12;
+}
+
+/* PUZZLE PROGRESS */
+
+#simon-progress {
+    display: flex;
+    justify-content: center;
+
+    gap: 1.2cqw;
+}
+
+/* INDIVIDUAL PROGRESS INDICATOR */
+
+.simon-dot {
+    width: 1.5cqw;
+    height: 1.5cqw;
+
+    background: #314766;
+    border: 1px solid #76b8dc;
+}
+
+/* CORRECT INPUT */
+
+.simon-dot.correct {
+    background: #bde8ff;
+
+    box-shadow: 0 0 8px #76b8dc;
+}
+
+/* PUZZLE CONTROLS */
+
+.simon-controls {
+    color: #91a9c9;
+
+    font-size: clamp(5px, 1cqw, 14px);
+    line-height: 1.8;
+
+    margin: 0;
+}
+
+/* INCORRECT SEQUENCE */
+
+#simon-puzzle.wrong #simon-instruction {
+    color: #ff7777;
+}
+
 /* HIDE ELEMENTS */
 
-.hidden {
+.hidden,
+#simon-puzzle[hidden] {
     display: none !important;
 }
