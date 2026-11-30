@@ -1,3 +1,4 @@
+
 (() => {
   const canvas = document.getElementById("background");
   const ctx = canvas.getContext("2d");
@@ -15,14 +16,24 @@
   const simonProgress = document.getElementById("simon-progress");
   const simonButtons = simonUI.querySelectorAll(".simon-key");
 
-  // Victory modal
+  // VICTORY MODAL
   const victoryModal = document.createElement("div");
   victoryModal.hidden = true;
   victoryModal.setAttribute("role", "dialog");
   victoryModal.setAttribute("aria-modal", "true");
   victoryModal.setAttribute("aria-label", "Game completed");
-  victoryModal.style.cssText = "position:absolute;inset:0;z-index:30;background:rgba(8,11,18,.88);display:none;align-items:center;justify-content:center;text-align:center;font-family:'Press Start 2P',monospace;color:#bde8ff";
-  victoryModal.innerHTML = `<div style="width:85%;padding:5%;background:#101625;border:3px solid #76b8dc;box-shadow:4px 4px 0 #080b12;line-height:1.8"><h2 style="font-size:clamp(10px,2.5vw,32px)">CONGRATS!</h2><p style="font-size:clamp(8px,1.5vw,20px)">You beat the game!</p><p style="font-size:clamp(7px,1vw,14px)">6/6 NODES COLLECTED</p></div>`;
+
+  victoryModal.style.cssText =
+    "position:absolute;inset:0;z-index:30;background:rgba(8,11,18,.88);display:none;align-items:center;justify-content:center;text-align:center;font-family:'Press Start 2P',monospace;color:#bde8ff";
+
+  victoryModal.innerHTML = `
+    <div style="width:85%;padding:5%;background:#101625;border:3px solid #76b8dc;box-shadow:4px 4px 0 #080b12;line-height:1.8">
+      <h2 style="font-size:clamp(10px,2.5vw,32px)">CONGRATS!</h2>
+      <p style="font-size:clamp(8px,1.5vw,20px)">You beat the game!</p>
+      <p style="font-size:clamp(7px,1vw,14px)">6/6 NODES COLLECTED</p>
+    </div>
+  `;
+
   document.getElementById("game-container").appendChild(victoryModal);
   nodeCount.nextSibling.textContent = "/2";
 
@@ -208,6 +219,7 @@
 
     if (simonPhase === "watch") {
       instruction = "Memorize the sequence";
+
       const elapsed = now - simonStart - 1000;
       const index = Math.floor(elapsed / SIMON_SPEED);
 
@@ -221,18 +233,28 @@
 
     } else if (simonPhase === "repeat") {
       instruction = "Repeat the sequence";
-      if (now < simonFlashUntil) activeKey = simonFlash;
+
+      if (now < simonFlashUntil) {
+        activeKey = simonFlash;
+      }
 
     } else if (simonPhase === "wrong") {
       instruction = "Incorrect! Try again.";
 
     } else if (simonPhase === "success") {
       instruction = "Puzzle completed!";
-      if (now < simonFlashUntil) activeKey = simonFlash;
+
+      if (now < simonFlashUntil) {
+        activeKey = simonFlash;
+      }
     }
 
     simonInstruction.textContent = instruction;
-    simonUI.classList.toggle("wrong", simonPhase === "wrong");
+
+    simonUI.classList.toggle(
+      "wrong",
+      simonPhase === "wrong"
+    );
 
     simonButtons.forEach(button => {
       button.classList.toggle(
@@ -282,7 +304,6 @@
     "images/Right Section.png"
   );
 
-  // ORIGINAL NODE SPRITE SHEET
   const nodeSheet = loadImage(
     "images/Real Node.png"
   );
@@ -392,6 +413,7 @@
   let messageUntil = 0;
   let lastDoorInteraction = 0;
   let nextLevelAt = null;
+
   const DOOR_BREAK_DURATION = 800;
 
   // TUTORIAL VARIABLES
@@ -488,7 +510,6 @@
       }
     }
 
-    // DRAW DRAGGED SHAPE ON TOP
     if (draggedShape) {
       drawPuzzleShape(draggedShape);
     }
@@ -685,7 +706,6 @@
       canvas.releasePointerCapture(event.pointerId);
     }
 
-    // ALL FOUR SHAPES MUST BE CORRECT
     if (puzzleShapes.every(shape => shape.placed)) {
       completeShapesPuzzle();
     }
@@ -743,6 +763,7 @@
 
     if (backgroundFinished) {
       nodeCounter.classList.remove("hidden");
+
     } else {
       nodeCounter.classList.add("hidden");
     }
@@ -765,12 +786,15 @@
       }
 
     } else if (
-      level === 1 && isBigger() && verticalTutorialMoved &&
+      level === 1 &&
+      isBigger() &&
+      verticalTutorialMoved &&
       !doorTutorialComplete
     ) {
       if (currentRoom !== "center" && nearDoor()) {
         doorTutorialComplete = true;
         displayMessage = "Press SPACE to interact";
+
       } else {
         displayMessage =
           "Move toward the door at the far end of the room";
@@ -1493,13 +1517,27 @@
       const section = sectionRooms[currentRoom];
       const side = section.side;
 
-      // SECTION ENTRANCE
+      const outerEdgeDistance = side === "left"
+        ? playerX
+        : WIDTH - (playerX + size);
+
+      const atLadder = outerEdgeDistance <= 8;
+      const atHole = outerEdgeDistance <= 14;
+
+      // FLOOR AND CEILING BOUNDARIES
+      playerY = Math.max(
+        0,
+        Math.min(77, playerY)
+      );
+
+      // MAIN SECTION ROOM
       if (section.frame === 0) {
 
-        // MOVE UP TO THE THIRD IMAGE
+        // ENTER UPPER ROOM THROUGH LADDER
         if (
           up && !down &&
           left === right &&
+          atLadder &&
           playerY <= 0
         ) {
           currentRoom = side + "Upper";
@@ -1507,10 +1545,11 @@
           roomEnteredAt = now;
           keys.clear();
 
-        // MOVE DOWN TO THE FIFTH IMAGE
+        // ENTER LOWER ROOM THROUGH HOLE
         } else if (
           down && !up &&
           left === right &&
+          atHole &&
           playerY >= 77
         ) {
           currentRoom = side + "Lower";
@@ -1543,34 +1582,49 @@
           keys.clear();
         }
 
-      // RETURN FROM UPPER ROOM
-      } else if (
-        section.frame === 2 &&
-        down && !up &&
-        left === right &&
-        playerY >= 77
-      ) {
-        currentRoom = side + "Section";
-        playerY = 4;
-        roomEnteredAt = now;
-        keys.clear();
+      // UPPER ROOM
+      } else if (section.frame === 2) {
 
-      // RETURN FROM LOWER ROOM
-      } else if (
-        section.frame === 4 &&
-        up && !down &&
-        left === right &&
-        playerY <= 0
-      ) {
-        currentRoom = side + "Section";
-        playerY = 73;
-        roomEnteredAt = now;
-        keys.clear();
+        // ONLY EXIT THROUGH FLOOR OPENING
+        if (
+          down && !up &&
+          left === right &&
+          atHole &&
+          playerY >= 77
+        ) {
+          currentRoom = side + "Section";
+          playerY = 4;
+          roomEnteredAt = now;
+          keys.clear();
+        }
+
+      // LOWER ROOM
+      } else if (section.frame === 4) {
+
+        // ONLY EXIT THROUGH CEILING OPENING
+        if (
+          up && !down &&
+          left === right &&
+          atLadder &&
+          playerY <= 0
+        ) {
+          currentRoom = side + "Section";
+          playerY = 73;
+          roomEnteredAt = now;
+          keys.clear();
+        }
       }
 
+      // SOLID SIDE WALLS
       playerX = Math.max(
         0,
         Math.min(WIDTH - size, playerX)
+      );
+
+      // SOLID FLOOR AND CEILING
+      playerY = Math.max(
+        0,
+        Math.min(77, playerY)
       );
     }
 
@@ -1584,29 +1638,57 @@
       }
     }
 
+    // PREVENT ERRORS IN ROOMS WITHOUT NODES
     if (gameWon || !rooms[currentRoom]) return;
 
     const room = rooms[currentRoom];
 
-    const playerCenter =
-      playerX + playerSize() / 2;
-
     // NODE COLLECTION
     if (!room.collected && !room.absorbing) {
-      if (Math.abs(playerCenter - room.nodeX) < 15) {
 
-        // NEW SECTION NODES DO NOT REQUIRE PUZZLES
-        if (sectionRooms[currentRoom]) {
+      const playerCenterX =
+        playerX + playerSize() / 2;
+
+      const playerCenterY =
+        playerY + SPRITE_SIZE - 18;
+
+      const distanceX =
+        Math.abs(playerCenterX - room.nodeX);
+
+      // NEW ROOMS: TOUCH COLLISION
+      if (sectionRooms[currentRoom]) {
+
+        // PLAYER HITBOX
+        const playerLeft = playerCenterX - 12;
+        const playerRight = playerCenterX + 12;
+        const playerTop = playerCenterY - 16;
+        const playerBottom = playerCenterY + 12;
+
+        // NODE HITBOX
+        const nodeLeft = room.nodeX - 8;
+        const nodeRight = room.nodeX + 8;
+        const nodeTop = room.nodeY - 8;
+        const nodeBottom = room.nodeY + 8;
+
+        // CHECK IF PLAYER TOUCHES NODE
+        const touching =
+          playerRight >= nodeLeft &&
+          playerLeft <= nodeRight &&
+          playerBottom >= nodeTop &&
+          playerTop <= nodeBottom;
+
+        if (touching) {
           startAbsorption(room, now);
           return;
         }
 
-        // LEFT NODE OPENS SHAPES PUZZLE
+      // ORIGINAL PUZZLE ROOMS
+      } else if (distanceX < 15) {
+
         if (currentRoom === "left") {
           openShapesPuzzle();
           return;
 
-        // RIGHT NODE PRESERVES EXISTING BEHAVIOR
         } else {
           openSimonPuzzle(now);
           return;
@@ -1743,7 +1825,7 @@
     lastDoorInteraction = 0;
     nextLevelAt = null;
 
-    // RESET PUZZLE
+    // RESET SIMON SAYS PUZZLE
     simonActive = false;
     simonSequence = [];
     simonIndex = 0;
@@ -1753,6 +1835,7 @@
     simonFlashUntil = 0;
     simonUI.hidden = true;
 
+    // RESET SHAPES PUZZLE
     puzzleActive = false;
     puzzleShapes = [];
     draggedShape = null;
@@ -1792,7 +1875,13 @@
 
   // KEYBOARD CONTROLS
   window.addEventListener("keydown", event => {
-    if (!gameStarted || gameWon || nextLevelAt !== null) return;
+    if (
+      !gameStarted ||
+      gameWon ||
+      nextLevelAt !== null
+    ) {
+      return;
+    }
 
     if (simonActive) {
       handleSimonKey(event);
