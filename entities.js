@@ -104,8 +104,11 @@
 
   // SPEED SETTINGS
   const SPEED = 65;
+  const NODE_SPEED = 35;
+  const NODE_ESCAPE_RANGE = 70;
   const ABSORB_DURATION = 400;
   const ROOM_FRAME_DURATION = 300;
+  const NODE_IDLE_DURATION = 250;
 
   const keys = new Set();
 
@@ -305,8 +308,12 @@
   );
 
   const nodeSheet = loadImage(
-    "images/Real Node.png"
-  );
+  "images/Real Node.png"
+);
+
+const movingNodeSheet = loadImage(
+  "images/Node Movement.png"
+);
 
   const puzzleBackground = loadImage(
     "images/Shapes Puzzle.png"
@@ -890,36 +897,106 @@
 
       const room = rooms[currentRoom];
 
-      // DRAW ORIGINAL ANIMATED NODE
-      if (
-        room &&
-        !room.collected &&
-        !room.absorbing &&
-        nodeSheet.complete &&
-        nodeSheet.naturalWidth
-      ) {
-        const frame = Math.floor(
-          Math.max(0, now - roomEnteredAt) /
-          ROOM_FRAME_DURATION
-        ) % 4;
+      // DRAW ANIMATED MOVING NODE
+if (
+  room &&
+  !room.collected &&
+  !room.absorbing &&
+  movingNodeSheet.complete &&
+  movingNodeSheet.naturalWidth
+) {
+  const NODE_COLUMNS = 4;
+  const NODE_ROWS = 5;
 
-        const frameWidth = nodeSheet.naturalWidth / 4;
-        const frameHeight = nodeSheet.naturalHeight;
+  const frameWidth = 32;
+  const frameHeight = 32;
 
-        ctx.imageSmoothingEnabled = false;
+ const elapsed = Math.max(
+  0,
+  now - (room.nodeAnimationStart ?? roomEnteredAt)
+);
 
-        ctx.drawImage(
-          nodeSheet,
-          frame * frameWidth,
-          0,
-          frameWidth,
-          frameHeight,
-          room.nodeX - 16,
-          room.nodeY - 16,
-          32,
-          32
-        );
-      }
+const step = Math.floor(
+  elapsed / ROOM_FRAME_DURATION
+);
+
+const movementFrames = {
+  down: [3, 2, 1],
+  right: [5, 6, 7],
+  left: [10, 11],
+  up: [14, 15]
+};
+
+const reverseFrames = {
+  down: [1, 2, 3],
+  right: [8, 9],
+  left: [12, 13],
+  up: [16, 3]
+};
+
+let frame = 2;
+
+if (room.nodeReversing) {
+  const frames = reverseFrames[room.nodeDirection];
+
+  frame = frames[
+    Math.min(step, frames.length - 1)
+  ] - 1;
+
+} else if (movementFrames[room.nodeDirection]) {
+  const frames = movementFrames[room.nodeDirection];
+
+  if (step < frames.length) {
+    frame = frames[step] - 1;
+  } else {
+    // REPEAT LAST TWO MOVEMENT FRAMES
+    const index =
+      frames.length - 2 +
+      (step - frames.length) % 2;
+
+    frame = frames[index] - 1;
+  }
+}
+if (room.nodeDirection === "right") {
+  // 6, 7, 8, 7, 8...
+  if (step < 3) {
+    frame = 5 + step;
+  } else {
+    frame = 6 + (step - 3) % 2;
+  }
+
+} else if (room.nodeDirection === "left") {
+  // 8, 7, 6, 7, 6...
+  if (step < 3) {
+    frame = 7 - step;
+  } else {
+    frame = 6 - (step - 3) % 2;
+  }
+
+} else {
+  // IDLE: 1-5 REPEATING
+  frame = Math.floor(
+    elapsed / NODE_IDLE_DURATION
+  ) % 5;
+}
+
+  const column = frame % NODE_COLUMNS;
+  const row = Math.floor(frame / NODE_COLUMNS);
+
+  ctx.imageSmoothingEnabled = false;
+
+ctx.drawImage(
+  movingNodeSheet,
+    column * frameWidth,
+    row * frameHeight,
+    frameWidth,
+    frameHeight,
+    Math.round(room.nodeX - 16),
+    Math.round(room.nodeY - 16),
+    32,
+    32
+  );
+}
 
       return;
     }
@@ -1354,7 +1431,95 @@
       "Explore the section and collect nodes!"
     );
   }
+  // MOVING NODE CHASE MECHANIC
+// MOVING NODE CHASE MECHANIC
+function moveNode(room, delta, now) {
+  if (room.collected || room.absorbing) return;
 
+  const playerCenterX = playerX + playerSize() / 2;
+  const playerCenterY = playerY + SPRITE_SIZE - 18;
+
+  const dx = room.nodeX - playerCenterX;
+  const dy = room.nodeY - playerCenterY;
+
+  const distance = Math.hypot(dx, dy);
+
+  let angle;
+
+  if (distance < NODE_ESCAPE_RANGE) {
+    angle = Math.atan2(dy, dx);
+  } else {
+    angle = now / 700;
+  }
+
+  const previousX = room.nodeX;
+  const previousY = room.nodeY;
+
+  room.nodeX += Math.cos(angle) * NODE_SPEED * delta;
+  room.nodeY += Math.sin(angle) * NODE_SPEED * delta;
+
+  // KEEP NODE INSIDE THE ROOM
+  room.nodeX = Math.max(
+    32,
+    Math.min(WIDTH - 32, room.nodeX)
+  );
+
+  room.nodeY = Math.max(
+    46,
+    Math.min(HEIGHT - 16, room.nodeY)
+  );
+
+  const movementX = room.nodeX - previousX;
+  const movementY = room.nodeY - previousY;
+
+  let direction = "idle";
+
+  if (Math.abs(movementX) > Math.abs(movementY)) {
+    direction = movementX > 0 ? "right" : "left";
+  } else if (movementY !== 0) {
+    direction = movementY > 0 ? "down" : "up";
+  }
+
+  const reverseFrames = {
+    down: [1, 2, 3],
+    right: [8, 9],
+    left: [12, 13],
+    up: [16, 3]
+  };
+
+  if (!room.nodeDirection) {
+    room.nodeDirection = direction;
+    room.nodeAnimationStart = now;
+  }
+
+  // FINISH REVERSE ANIMATION
+    // FINISH REVERSE ANIMATION
+  if (room.nodeReversing) {
+    const duration =
+      reverseFrames[room.nodeDirection].length *
+      ROOM_FRAME_DURATION;
+
+    if (now - room.nodeAnimationStart >= duration) {
+      room.nodeReversing = false;
+      room.nodeDirection = room.nextNodeDirection;
+      room.nodeAnimationStart = now;
+    }
+
+    return;
+  }
+
+  // START REVERSE WHEN CHANGING DIRECTION
+  if (room.nodeDirection !== direction) {
+    if (room.nodeDirection === "idle") {
+      room.nodeDirection = direction;
+    } else {
+      room.nextNodeDirection = direction;
+      room.nodeReversing = true;
+    }
+
+    room.nodeAnimationStart = now;
+  }
+}
   // UPDATE GAME
   function update(delta, now) {
     if (gameWon) return;
@@ -1644,57 +1809,66 @@
     const room = rooms[currentRoom];
 
     // NODE COLLECTION
-    if (!room.collected && !room.absorbing) {
+   // NODE COLLECTION
+if (!room.collected && !room.absorbing) {
 
-      const playerCenterX =
-        playerX + playerSize() / 2;
+  const playerCenterX =
+    playerX + playerSize() / 2;
 
-      const playerCenterY =
-        playerY + SPRITE_SIZE - 18;
+  const playerCenterY =
+    playerY + SPRITE_SIZE - 18;
 
-      const distanceX =
-        Math.abs(playerCenterX - room.nodeX);
+  const distanceX =
+    Math.abs(playerCenterX - room.nodeX);
 
-      // NEW ROOMS: TOUCH COLLISION
-      if (sectionRooms[currentRoom]) {
+  // NEW ROOMS: CHASE THE NODE
+  if (sectionRooms[currentRoom]) {
 
-        // PLAYER HITBOX
-        const playerLeft = playerCenterX - 12;
-        const playerRight = playerCenterX + 12;
-        const playerTop = playerCenterY - 16;
-        const playerBottom = playerCenterY + 12;
-
-        // NODE HITBOX
-        const nodeLeft = room.nodeX - 8;
-        const nodeRight = room.nodeX + 8;
-        const nodeTop = room.nodeY - 8;
-        const nodeBottom = room.nodeY + 8;
-
-        // CHECK IF PLAYER TOUCHES NODE
-        const touching =
-          playerRight >= nodeLeft &&
-          playerLeft <= nodeRight &&
-          playerBottom >= nodeTop &&
-          playerTop <= nodeBottom;
-
-        if (touching) {
-          startAbsorption(room, now);
-          return;
-        }
-
-      // ORIGINAL PUZZLE ROOMS
-      } else if (distanceX < 15) {
-
-        if (currentRoom === "left") {
-          openShapesPuzzle();
-          return;
-
-        } else {
-          openSimonPuzzle(now);
-          return;
-        }
-      }
+    if (!room.chaseIntroduced) {
+      room.chaseIntroduced = true;
+      showMessage("Chase the node to collect it!");
     }
+
+    // PLAYER HITBOX
+    const playerLeft = playerCenterX - 12;
+    const playerRight = playerCenterX + 12;
+    const playerTop = playerCenterY - 16;
+    const playerBottom = playerCenterY + 12;
+
+    // NODE HITBOX
+    const nodeLeft = room.nodeX - 8;
+    const nodeRight = room.nodeX + 8;
+    const nodeTop = room.nodeY - 8;
+    const nodeBottom = room.nodeY + 8;
+
+    // CHECK IF PLAYER CATCHES NODE
+    const touching =
+      playerRight >= nodeLeft &&
+      playerLeft <= nodeRight &&
+      playerBottom >= nodeTop &&
+      playerTop <= nodeBottom;
+
+    if (touching) {
+      startAbsorption(room, now);
+      return;
+    }
+
+    // MOVE NODE AWAY FROM PLAYER
+    moveNode(room, delta, now);
+
+  // ORIGINAL PUZZLE ROOMS
+  } else if (distanceX < 15) {
+
+    if (currentRoom === "left") {
+      openShapesPuzzle();
+      return;
+
+    } else {
+      openSimonPuzzle(now);
+      return;
+    }
+  }
+}
 
     // DOOR INTERACTION
     if (
@@ -1875,6 +2049,60 @@
 
   // KEYBOARD CONTROLS
   window.addEventListener("keydown", event => {
+    // TEMPORARY DEV SHORTCUT: SKIP TUTORIAL
+if (event.code === "KeyT" && gameStarted && !gameWon) {
+  event.preventDefault();
+
+  // Skip opening animation
+  backgroundFrame = BG_HOLD;
+  backgroundFinished = true;
+  backgroundTime = 0;
+
+  // Skip both puzzles
+  puzzleActive = false;
+  simonActive = false;
+  simonUI.hidden = true;
+
+  draggedShape = null;
+  dragPointer = null;
+
+  canvas.style.cursor = "pointer";
+  canvas.style.touchAction = "";
+
+  // Collect both original nodes
+  for (const side of ["left", "right"]) {
+    if (!rooms[side].collected) {
+      rooms[side].collected = true;
+      rooms[side].absorbing = false;
+      nodesCollected++;
+      totalNodes++;
+    }
+  }
+
+  // Skip all tutorial instructions
+  tutorialStep = 2;
+  tutorialMoved = true;
+  verticalTutorialMoved = true;
+  doorTutorialComplete = true;
+
+  // Unlock doors
+  leftDoorOpened = true;
+  rightDoorOpened = true;
+
+  // Update player and interface
+  spriteMode = "idle";
+  resetSpriteAnimation();
+
+  nodeCount.textContent = totalNodes;
+  nodeCounter.classList.remove("hidden");
+
+  keys.clear();
+
+  showMessage("Tutorial skipped!");
+
+  return;
+}
+// END TEMPORARY DEV SHORTCUT
     if (
       !gameStarted ||
       gameWon ||
