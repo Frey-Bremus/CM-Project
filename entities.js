@@ -328,7 +328,7 @@
       instruction = "Incorrect! Try again.";
 
     } else if (simonPhase === "success") {
-      instruction = "Puzzle completed!";
+      instruction = "";
 
       if (now < simonFlashUntil) {
         activeKey = simonFlash;
@@ -365,6 +365,8 @@
     image.src = path;
     return image;
   }
+
+  const hatchSheet = loadImage("images/Hatch.png");
 
   const background = loadImage(
     "images/Background.png"
@@ -509,6 +511,28 @@ const movingNodeSheet = loadImage(
   let nextLevelAt = null;
 
   const DOOR_BREAK_DURATION = 800;
+
+  // Slow red alarm pulse across the entire game, including the HTML UI.
+  const alarmOverlay = document.createElement("div");
+  alarmOverlay.setAttribute("aria-hidden", "true");
+  alarmOverlay.style.cssText = "position:absolute;inset:0;z-index:25;pointer-events:none;background:#ff2020;opacity:0";
+  document.getElementById("game-container").appendChild(alarmOverlay);
+  let alarmStartedAt = null;
+  let exploreAfterAlarm = false;
+  const ALARM_PERIOD = 2400;
+  const ALARM_DURATION = ALARM_PERIOD * 3;
+
+  function updateAlarm(now) {
+    const elapsed = alarmStartedAt === null ? ALARM_DURATION : now - alarmStartedAt;
+    const active = !gameWon && elapsed >= 0 && elapsed < ALARM_DURATION;
+    alarmOverlay.style.opacity = active
+      ? String(0.35 * (1 - Math.cos(2 * Math.PI * elapsed / ALARM_PERIOD)) / 2)
+      : "0";
+    if (exploreAfterAlarm && !gameWon && elapsed >= ALARM_DURATION) {
+      exploreAfterAlarm = false;
+      showMessage("Explore the section and collect nodes!");
+    }
+  }
 
   // TUTORIAL VARIABLES
   let storyPhase = "intro";
@@ -738,9 +762,6 @@ const movingNodeSheet = loadImage(
       performance.now()
     );
 
-    showMessage(
-      "Shapes puzzle completed! Node collected!"
-    );
   }
 
   // START DRAGGING
@@ -900,6 +921,17 @@ const movingNodeSheet = loadImage(
       nodeCounter.classList.add("hidden");
     }
 
+    if (exploreAfterAlarm) {
+      dialogueBox.classList.add("hidden");
+      return;
+    }
+
+    if (message === "Explore the section and collect nodes!" && now <= messageUntil) {
+      dialogueText.textContent = message;
+      dialogueBox.classList.remove("hidden");
+      return;
+    }
+
     // Use the existing dialogue box for the lever riddles.
     if (currentRoom === "rightLower") {
       if (cageOpeningAt !== null) {
@@ -969,14 +1001,7 @@ const movingNodeSheet = loadImage(
     dialogueText.style.color = "";
     let displayMessage = "";
 
-    // SHOW PUZZLE COMPLETION BEFORE VERTICAL TUTORIAL
-    if (
-      now <= messageUntil &&
-      message === "Shapes puzzle completed! Node collected!"
-    ) {
-      displayMessage = message;
-
-    } else if (isBigger() && !verticalTutorialMoved) {
+    if (isBigger() && !verticalTutorialMoved) {
       displayMessage =
         "Use W/S or UP/DOWN to move vertically";
 
@@ -1014,7 +1039,7 @@ const movingNodeSheet = loadImage(
 
       } else if (
         currentRoom !== "center" &&
-        nearDoor()
+        !doorIsOpen() && nearDoor()
       ) {
         displayMessage = "Press SPACE to interact";
       }
@@ -1292,6 +1317,18 @@ ctx.drawImage(
         WIDTH,
         HEIGHT
       );
+
+      // Closed hatches at the ceiling and left side of the floor.
+      if (hatchSheet.complete && hatchSheet.naturalWidth) {
+        ctx.imageSmoothingEnabled = false;
+        const hatchX = (WIDTH - 64) / 2;
+        // Frame 3: upside-down hatch, visible pixels aligned to ceiling.
+        ctx.drawImage(hatchSheet, 128, 0, 64, 64,
+          hatchX, -29, 64, 64);
+        // Frame 1: upright hatch, visible pixels aligned to floor.
+        ctx.drawImage(hatchSheet, 0, 0, 64, 64,
+          32, HEIGHT - 45, 64, 64);
+      }
 
       return;
     }
@@ -1606,6 +1643,11 @@ ctx.drawImage(
     return Math.abs(playerEdge - room.doorX) < 25;
   }
 
+  function doorIsOpen() {
+    return (currentRoom === "left" && leftDoorOpened) ||
+      (currentRoom === "right" && rightDoorOpened);
+  }
+
   // START ABSORPTION
   function startAbsorption(room, now) {
     if (room.collected || room.absorbing) return;
@@ -1659,18 +1701,6 @@ ctx.drawImage(
     if (level > 1) {
       showMessage("Node collected!");
 
-    } else if (room === rooms.left) {
-      showMessage(
-        "Shapes puzzle completed! Node collected!"
-      );
-
-    } else if (
-      room === rooms.right &&
-      wasBigger === isBigger()
-    ) {
-      showMessage(
-        "Simon Says puzzle completed!"
-      );
     }
   }
 
@@ -1687,6 +1717,7 @@ ctx.drawImage(
     storyPhase = "done";
     dialogueBox.style.cssText = normalDialogueStyle;
     dialogueText.style.color = "";
+    const firstSectionEntry = level === 1;
     level = 2;
 
     currentRoom = side + "Section";
@@ -1707,9 +1738,14 @@ ctx.drawImage(
     verticalTutorialMoved = true;
     doorTutorialComplete = true;
 
-    showMessage(
-      "Explore the section and collect nodes!"
-    );
+    if (!firstSectionEntry) return;
+    if (alarmStartedAt !== null && now - alarmStartedAt < ALARM_DURATION) {
+      exploreAfterAlarm = true;
+      message = "";
+      messageUntil = 0;
+    } else {
+      showMessage("Explore the section and collect nodes!");
+    }
   }
   // MOVING NODE CHASE MECHANIC
 // MOVING NODE CHASE MECHANIC
@@ -2180,7 +2216,7 @@ if (!room.collected && !room.absorbing) {
   // NEW ROOMS: CHASE THE NODE
   if (sectionRooms[currentRoom]) {
 
-    if (!room.chaseIntroduced) {
+    if (!room.chaseIntroduced && !exploreAfterAlarm && !(message === "Explore the section and collect nodes!" && now <= messageUntil)) {
       room.chaseIntroduced = true;
       showMessage("Chase the node to collect it!");
     }
@@ -2226,6 +2262,14 @@ if (!room.collected && !room.absorbing) {
   }
 }
 
+    // Walk through previously opened doors without SPACE.
+    if (doorIsOpen() && nearDoor() &&
+        ((currentRoom === "left" && left && !right) ||
+         (currentRoom === "right" && right && !left))) {
+      enterNextLevel(now);
+      return;
+    }
+
     // DOOR INTERACTION
     if (
       keys.has("Space") &&
@@ -2258,6 +2302,7 @@ if (!room.collected && !room.absorbing) {
           keys.clear();
 
           nextLevelAt = now + DOOR_BREAK_DURATION;
+          if (alarmStartedAt === null) alarmStartedAt = now;
 
           showMessage("Breakthrough successful!");
         }
@@ -2310,6 +2355,7 @@ if (!room.collected && !room.absorbing) {
     updateTutorial(now);
     draw(now);
     updateUI(now);
+    updateAlarm(now);
 
     requestAnimationFrame(animate);
   }
@@ -2355,6 +2401,9 @@ if (!room.collected && !room.absorbing) {
     messageUntil = 0;
     lastDoorInteraction = 0;
     nextLevelAt = null;
+    alarmStartedAt = null;
+    exploreAfterAlarm = false;
+    alarmOverlay.style.opacity = "0";
 
     // RESET SIMON SAYS PUZZLE
     simonActive = false;
