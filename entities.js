@@ -9,6 +9,8 @@
   const dialogueText = document.getElementById("dialogue-text");
   const nodeCount = document.getElementById("node-count");
   const nodeCounter = document.getElementById("node-counter");
+  // Remove the old numbered HTML squares if present.
+  document.getElementById("lever-labels")?.remove();
 
   // SIMON SAYS HTML INTERFACE
   const simonUI = document.getElementById("simon-puzzle");
@@ -111,6 +113,87 @@
   const NODE_IDLE_DURATION = 250;
 
   const keys = new Set();
+
+  // LEVER RIDDLES: shuffle once per page refresh.
+  const leverRiddles = [
+    { answer: 2, text: "Pick any number, multiply it by 3, add 6, divide by 3, and subtract the number you started with. What number am I?" },
+    { answer: 4, text: "I am the only number in English whose value matches the exact number of letters in my name. What number am I?" },
+    { answer: 1, text: "When multiplied by anything, everything stays the same. What number am I?" },
+    { answer: 3, text: "I am the sides on a triangle, the wheels on a tricycle, and the little pigs who built houses. What number am I?" }
+  ];
+  // Shuffle until no riddle answer matches its lever position.
+  do {
+    for (let i = leverRiddles.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [leverRiddles[i], leverRiddles[j]] = [leverRiddles[j], leverRiddles[i]];
+    }
+  } while (leverRiddles.some((riddle, index) => riddle.answer === index + 1));
+
+  // LEVER PULL ANIMATION AND RIDDLE ANSWER ORDER
+  const LEVER_FRAME_DURATION = 150;
+  const leverFrames = [3, 3, 3, 3];
+  let leverPull = null;
+  let leverProgress = 0;
+  const CAGE_FRAME_DURATION = 150;
+  let cageOpeningAt = null;
+  let cageOpen = false;
+
+  function updateCage(now) {
+    if (cageOpen || cageOpeningAt === null ||
+        now - cageOpeningAt < 4 * CAGE_FRAME_DURATION) return;
+    cageOpen = true;
+    const room = rooms.rightLower;
+    room.nodeX = 223;
+    room.nodeY = HEIGHT - 16;
+    room.nodeDirection = "left";
+    room.nodeRunDirection = -1;
+    room.nodeAnimationStart = now;
+  }
+  let leverFeedback = "";
+  let leverFeedbackUntil = 0;
+
+  function pullLever(now) {
+    const index = getNearbyLever();
+    if (index < 0 || leverPull || leverProgress >= leverRiddles.length || leverFrames[index] === 1) return;
+    const correct = leverRiddles[index].answer === leverProgress + 1;
+    leverFrames[index] = 3;
+    leverPull = { index, correct, start: now, frames: correct ? [3, 2, 1] : [3, 2, 1, 2, 3] };
+    leverFeedback = "";
+  }
+
+  function updateLeverPull(now) {
+    if (!leverPull) return;
+    const { index, correct, start, frames } = leverPull;
+    const step = Math.floor((now - start) / LEVER_FRAME_DURATION);
+    leverFrames[index] = frames[Math.min(step, frames.length - 1)];
+    if (step < frames.length) return;
+
+    // Hold the final sprite permanently until another deliberate pull.
+    leverFrames[index] = correct ? 1 : 3;
+    leverPull = null;
+    if (correct) {
+      leverProgress++;
+      if (leverProgress === leverRiddles.length) cageOpeningAt = now;
+      leverFeedback = leverProgress === leverRiddles.length
+        ? "All four answers are correct!"
+        : "Correct! Solve the next riddle.";
+    } else {
+      leverFeedback = "Incorrect lever. Try again!";
+    }
+    leverFeedbackUntil = now + 1800;
+  }
+
+  // Reveal a riddle when the player character approaches a lever.
+  function getNearbyLever() {
+    if (currentRoom !== "rightLower") return -1;
+
+    const centerX = playerX + playerSize() / 2;
+    const centerY = playerY + SPRITE_SIZE / 2;
+    if (centerY < 88 || centerY > 120) return -1;
+
+    const leverCenters = [32, 80, 128, 176];
+    return leverCenters.findIndex(x => Math.abs(centerX - x) < 24);
+  }
 
   // SIMON SAYS PUZZLE
   const SIMON_KEYS = ["KeyW", "KeyA", "KeyS", "KeyD"];
@@ -309,6 +392,10 @@
 
   const nodeSheet = loadImage(
   "images/Real Node.png"
+);
+
+const leverCageSheet = loadImage(
+  "images/Lever & Cage.png"
 );
 
 const movingNodeSheet = loadImage(
@@ -775,6 +862,23 @@ const movingNodeSheet = loadImage(
       nodeCounter.classList.add("hidden");
     }
 
+    // Use the existing dialogue box for the lever riddles.
+    if (currentRoom === "rightLower") {
+      if (cageOpeningAt !== null) {
+        dialogueText.textContent = rooms.rightLower.collected
+          ? "Node collected!"
+          : cageOpen ? "Chase the node to collect it!" : "All four answers are correct! Opening the cage...";
+        dialogueBox.classList.remove("hidden");
+        return;
+      }
+      const hoveredLever = getNearbyLever();
+      dialogueText.textContent = now < leverFeedbackUntil ? leverFeedback : hoveredLever < 0
+        ? "Walk near each lever to reveal a riddle. Its answer tells you when to pull that lever. Press SPACE near a lever to pull it."
+        : leverRiddles[hoveredLever].text + " The answer is this lever's place in the pulling order. Press SPACE to pull it.";
+      dialogueBox.classList.remove("hidden");
+      return;
+    }
+
     let displayMessage = "";
 
     // SHOW PUZZLE COMPLETION BEFORE VERTICAL TUTORIAL
@@ -868,6 +972,72 @@ const movingNodeSheet = loadImage(
     keys.clear();
   }
 
+  function drawLeverCage(now) {
+  if (
+    currentRoom !== "rightLower" ||
+    !leverCageSheet.complete ||
+    !leverCageSheet.naturalWidth
+  ) {
+    return;
+  }
+
+  const frameWidth = 64;
+  const frameHeight = 64;
+
+  const leverPositions = [0, 48, 96, 144];
+
+  ctx.imageSmoothingEnabled = false;
+
+  // DRAW FOUR LEVERS TILTED LEFT (third sprite)
+for (const [index, x] of leverPositions.entries()) {
+  ctx.drawImage(
+    leverCageSheet,
+    (leverFrames[index] - 1) * frameWidth,
+    0,
+    frameWidth,
+    frameHeight,
+    x,
+    62,
+    64,
+    64
+  );
+}
+
+  const cageX = 208;
+  const cageY = 88;
+  const room = rooms.rightLower;
+
+  // LAYER 1: IDLE NODE (original idle sprite sheet)
+  if (!cageOpen && !room.collected && !room.absorbing &&
+      nodeSheet.complete && nodeSheet.naturalWidth) {
+    const columns = Math.max(1, Math.floor(nodeSheet.naturalWidth / 32));
+    const rows = Math.max(1, Math.floor(nodeSheet.naturalHeight / 32));
+    const count = Math.min(4, columns * rows);
+    const frame = Math.floor(Math.max(0, now - roomEnteredAt) /
+      NODE_IDLE_DURATION) % count;
+    ctx.drawImage(
+  nodeSheet,
+  frame * 32,
+  0,
+  32,
+  32,
+  cageX - 1,
+  cageY + 4,
+  32,
+  32
+);
+  }
+
+  // LAYER 2: CAGE OPENING (frames 4 through 7), hold frame 7.
+  const cageFrame = cageOpeningAt === null ? 4 :
+    Math.min(7, 4 + Math.floor(Math.max(0, now - cageOpeningAt) / CAGE_FRAME_DURATION));
+  ctx.drawImage(
+    leverCageSheet,
+    209 + (cageFrame - 4) * 64, 26, 30, 36,
+    cageX, cageY, 30, 36
+  );
+  }
+
   // DRAW BACKGROUND
   function drawBackground(now) {
 
@@ -895,10 +1065,16 @@ const movingNodeSheet = loadImage(
         HEIGHT
       );
 
+      
+
+      drawLeverCage(now);
+
       const room = rooms[currentRoom];
 
+// DRAW ANIMATED MOVING NODE
       // DRAW ANIMATED MOVING NODE
 if (
+  (currentRoom !== "rightLower" || cageOpen) &&
   room &&
   !room.collected &&
   !room.absorbing &&
@@ -1436,7 +1612,7 @@ function moveNode(room, delta, now) {
     room.nodeVelocityY = 0;
     room.nodeY = FLOOR_Y;
     room.nodeGrounded = true;
-    room.nodeRunDirection = 1;
+    room.nodeRunDirection = room.nodeRunDirection ?? 1;
     room.nextJumpTime = now + 300 + Math.random() * 1000;
     room.nodeJumpSpeed = 75;
   }
@@ -1557,6 +1733,9 @@ if (!room.nodeGrounded) {
 }
   // UPDATE GAME
   function update(delta, now) {
+    updateLeverPull(now);
+    updateCage(now);
+
     if (gameWon) return;
 
     if (nextLevelAt !== null) {
@@ -1616,7 +1795,7 @@ if (!room.nodeGrounded) {
       tutorialMoved = true;
     }
 
-    const previousY = playerY;
+    const previousY = playerY;  
 
     // PLAYER MOVEMENT AND ANIMATIONS
     if (left && !right) {
@@ -1655,6 +1834,7 @@ if (!room.nodeGrounded) {
     } else if (spriteMode === "down") {
       setSpriteMode("downRelease");
     }
+    
 
     // VERTICAL MOVEMENT BOUNDARIES
     playerY = Math.max(
@@ -1714,6 +1894,7 @@ if (!room.nodeGrounded) {
 
     // NEW SECTION ROOM TRANSITIONS
     else if (sectionRooms[currentRoom]) {
+    
       const section = sectionRooms[currentRoom];
       const side = section.side;
 
@@ -1827,6 +2008,7 @@ if (!room.nodeGrounded) {
         Math.min(77, playerY)
       );
     }
+    
 
     // FINISH ACTIVE NODE ABSORPTION
     for (const room of Object.values(rooms)) {
@@ -1842,6 +2024,19 @@ if (!room.nodeGrounded) {
     if (gameWon || !rooms[currentRoom]) return;
 
     const room = rooms[currentRoom];
+
+    // KEEP NODE LOCKED INSIDE CAGE
+    if (currentRoom === "rightLower" && !cageOpen) {
+      room.nodeX = 223;
+      room.nodeY = 102;
+      if (message === "Chase the node to collect it!") {
+        message = "";
+        messageUntil = 0;
+      }
+      return;
+    }
+
+// NODE COLLECTION
 
     // NODE COLLECTION
    // NODE COLLECTION
@@ -2152,6 +2347,12 @@ if (event.code === "KeyT" && gameStarted && !gameWon) {
     }
 
     if (puzzleActive) return;
+
+    if (currentRoom === "rightLower" && event.code === "Space") {
+      event.preventDefault();
+      if (!event.repeat) pullLever(performance.now());
+      return;
+    }
 
     if ([
       "ArrowLeft",

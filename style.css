@@ -233,3 +233,34 @@ body {
 #simon-puzzle[hidden] {
     display: none !important;
 }
+
+#lever-labels {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    pointer-events: none;
+}
+#lever-labels[hidden] { display: none; }
+.lever-label {
+    position: absolute;
+    top: 60%;
+    transform: translate(-50%, -50%);
+    width: 7%;
+    aspect-ratio: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: #101625;
+    border: 3px solid #76b8dc;
+    box-shadow: 3px 3px 0 #080b12;
+    color: #bde8ff;
+    font-family: 'Press Start 2P', monospace;
+    font-size: clamp(8px, 1.5vw, 24px);
+}
+.lever-label:nth-child(1) { left: 18.75%; }
+.lever-label:nth-child(2) { left: 31.25%; }
+.lever-label:nth-child(3) { left: 43.75%; }
+.lever-label:nth-child(4) { left: 56.25%; }
+#lever-labels {
+    display: none !important;
+}

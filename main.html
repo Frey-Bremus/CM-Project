@@ -1,88 +1,50 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1.0">
-
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>HIVE</title>
-
     <link rel="stylesheet" href="style.css">
-
-    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap"
-          rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
 </head>
-
 <body>
-
     <div id="game-container">
-
         <!-- Game Canvas -->
-        <canvas id="background"
-                width="256"
-                height="128">
-        </canvas>
+        <canvas id="background" width="256" height="128"></canvas>
 
         <!-- Game Interface -->
         <div id="game-ui" class="hidden">
-
-            <!-- Node Counter -->
             <div id="node-counter">
                 NODES: <span id="node-count">0</span>/2
             </div>
-
-            <!-- Dialogue Box -->
             <div id="dialogue-box" class="hidden">
                 <span id="dialogue-text"></span>
             </div>
+        </div>
 
+        <!-- Lever Labels -->
+        <div id="lever-labels" hidden>
+            <div class="lever-label">1</div>
+            <div class="lever-label">2</div>
+            <div class="lever-label">3</div>
+            <div class="lever-label">4</div>
         </div>
 
         <!-- Simon Says Puzzle -->
         <div id="simon-puzzle" hidden>
-
             <h2>SIMON SAYS</h2>
-
-            <p id="simon-instruction">
-                Memorize the sequence
-            </p>
-
-            <!-- Puzzle Keys -->
+            <p id="simon-instruction">Memorize the sequence</p>
             <div class="simon-keys">
-
-                <div class="simon-key" data-key="KeyW">
-                    W
-                </div>
-
-                <div class="simon-key" data-key="KeyA">
-                    A
-                </div>
-
-                <div class="simon-key" data-key="KeyS">
-                    S
-                </div>
-
-                <div class="simon-key" data-key="KeyD">
-                    D
-                </div>
-
+                <div class="simon-key" data-key="KeyW">W</div>
+                <div class="simon-key" data-key="KeyA">A</div>
+                <div class="simon-key" data-key="KeyS">S</div>
+                <div class="simon-key" data-key="KeyD">D</div>
             </div>
-
-            <!-- Sequence Progress -->
             <div id="simon-progress"></div>
-
-            <!-- Puzzle Controls -->
-            <p class="simon-controls">
-                Use WASD or arrow keys
-            </p>
-
+            <p class="simon-controls">Use WASD or arrow keys</p>
         </div>
-
     </div>
-
     <script src="screens.js"></script>
     <script src="entities.js"></script>
-
 </body>
 </html>
