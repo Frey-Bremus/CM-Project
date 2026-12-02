@@ -511,6 +511,44 @@ const movingNodeSheet = loadImage(
   const DOOR_BREAK_DURATION = 800;
 
   // TUTORIAL VARIABLES
+  let storyPhase = "intro";
+  const INTRO_WAIT_DURATION = 3000;
+  let introStartedAt = null;
+  let storyLines = [];
+  let storyNext = null;
+  const STORY_LETTER_DURATION = 35;
+  let storyLineStartedAt = 0;
+  let storyLineRevealed = false;
+  const normalDialogueStyle = dialogueBox.style.cssText;
+
+  function storySpeak(lines, next) {
+    if (storyLines.length) {
+      storyLines.push(...lines);
+      if (next) storyNext = next;
+      return;
+    }
+    storyLines = lines;
+    storyLineStartedAt = performance.now();
+    storyLineRevealed = false;
+    storyNext = next;
+  }
+
+  function advanceStory() {
+    if (!storyLines.length) return;
+    if (!storyLineRevealed && performance.now() - storyLineStartedAt < storyLines[0].length * STORY_LETTER_DURATION) {
+      storyLineRevealed = true;
+      return;
+    }
+    storyLines.shift();
+    storyLineStartedAt = performance.now();
+    storyLineRevealed = false;
+    if (!storyLines.length) {
+      const next = storyNext;
+      storyNext = null;
+      if (next) next();
+    }
+  }
+
   let tutorialStep = 0;
   let tutorialMoved = false;
 
@@ -879,6 +917,56 @@ const movingNodeSheet = loadImage(
       return;
     }
 
+    dialogueBox.style.cssText = normalDialogueStyle;
+    if (storyLines.length) {
+      const line = storyLines[0];
+      const count = storyLineRevealed ? line.length : Math.max(0, Math.floor((now - storyLineStartedAt) / STORY_LETTER_DURATION));
+      dialogueText.style.whiteSpace = "pre-line";
+      const visible = line.slice(0, count);
+      const emphasized = ["go into different rooms and collect nodes", "complete puzzles"];
+      const ranges = emphasized.map(phrase => ({ start: line.indexOf(phrase), length: phrase.length }))
+        .filter(range => range.start >= 0).sort((a, b) => a.start - b.start);
+      const fragment = document.createDocumentFragment();
+      let cursor = 0;
+      for (const range of ranges) {
+        if (range.start >= visible.length) break;
+        fragment.append(visible.slice(cursor, range.start));
+        const highlight = document.createElement("span");
+        highlight.style.color = "#72d9ff";
+        highlight.style.fontWeight = "normal";
+        highlight.textContent = visible.slice(range.start, range.start + range.length);
+        fragment.append(highlight);
+        cursor = Math.min(visible.length, range.start + range.length);
+      }
+      fragment.append(visible.slice(cursor), "\n[E to continue]");
+      dialogueText.replaceChildren(fragment);
+      dialogueBox.classList.remove("hidden");
+      return;
+    }
+    if (backgroundFinished && storyPhase === "intro") {
+      dialogueText.textContent = "Use A/D or LEFT/RIGHT arrow keys to move.";
+      dialogueBox.classList.remove("hidden");
+      return;
+    }
+    if (storyPhase === "moveUp" || storyPhase === "moveDown") {
+      dialogueText.textContent = storyPhase === "moveUp"
+        ? "Press W or UP to move up."
+        : "Press S or DOWN to move down.";
+      dialogueBox.classList.remove("hidden");
+      return;
+    }
+    if (storyPhase === "escape") {
+      dialogueBox.style.background = "#080000";
+      dialogueBox.style.borderColor = "#e32636";
+      dialogueBox.style.color = "#ff3030";
+      dialogueText.style.color = "#ff3030";
+      dialogueText.textContent = nearDoor()
+        ? "BREAK THROUGH THE DOOR. PRESS SPACE."
+        : "BREAK THROUGH THE DOOR. MOVE TOWARD IT.";
+      dialogueBox.classList.remove("hidden");
+      return;
+    }
+    dialogueText.style.color = "";
     let displayMessage = "";
 
     // SHOW PUZZLE COMPLETION BEFORE VERTICAL TUTORIAL
@@ -942,7 +1030,18 @@ const movingNodeSheet = loadImage(
   }
 
   // UPDATE TUTORIAL
-  function updateTutorial() {
+  function updateTutorial(now) {
+    if (backgroundFinished && storyPhase === "intro" && introStartedAt === null) {
+      introStartedAt = now;
+    }
+    if (backgroundFinished && storyPhase === "intro" && now - introStartedAt >= INTRO_WAIT_DURATION) {
+      storyPhase = "introDialogue";
+      storySpeak([
+        "Victor: Look there! My creation! Ally is moving!",
+        "Henry: Test 1: Alverium has demonstrated functional mobility",
+        "Victor: Alright Henry! So far we’ve only programmed Ally to go into different rooms and collect nodes. By the end of this run it should be able to follow basic commands and complete puzzles."
+      ], () => { storyPhase = "collect"; tutorialStep = 2; });
+    }
     if (tutorialStep === 0 && backgroundFinished) {
       tutorialStep = 1;
     }
@@ -1534,6 +1633,18 @@ ctx.drawImage(
       return;
     }
 
+    if (storyPhase === "collect" && totalNodes === 1) {
+      storySpeak(["Henry: Test 2: Alverium node collection capability partially confirmed"], null);
+    }
+    if (storyPhase === "collect" && totalNodes === 2) {
+      storyPhase = "commands";
+      storySpeak([
+        "Henry: Test 2: fully confirmed",
+        "Henry: Sir subject has reached an abnormal size I believe we should shut it down for today",
+        "Victor: Alright! Alright! Quit nagging! Let’s complete the third test first! Ally move up if you can hear me"
+      ], () => { storyPhase = "moveUp"; });
+    }
+
     // TRANSFORM AFTER COLLECTING TWO NODES
     if (wasBigger !== isBigger()) {
       resetSpriteAnimation();
@@ -1573,6 +1684,9 @@ ctx.drawImage(
       return;
     }
 
+    storyPhase = "done";
+    dialogueBox.style.cssText = normalDialogueStyle;
+    dialogueText.style.color = "";
     level = 2;
 
     currentRoom = side + "Section";
@@ -1775,6 +1889,7 @@ if (!room.nodeGrounded) {
       return;
     }
 
+
     // MOVEMENT KEYS
     const left =
       keys.has("ArrowLeft") || keys.has("KeyA");
@@ -1842,12 +1957,21 @@ if (!room.nodeGrounded) {
       Math.min(77, playerY)
     );
 
+    if (storyPhase === "moveUp" && up && !down && (playerY < previousY || playerY === 0)) {
+      storyPhase = "moveDown";
+    } else if (storyPhase === "moveDown" && playerY > previousY) {
+      storyPhase = "commandsDone";
+      verticalTutorialMoved = true;
+      storySpeak([
+        "Henry: Test 3: Alverium is successfully able to follow basic commands",
+        "Victor: Yes yes excellent Ally! I’m so proud of you! Alright, that's a wrap for today folks! Let’s shut her down for tonight."
+      ], () => { storyPhase = "escape"; });
+    }
+
     // COMPLETE VERTICAL TUTORIAL
     if (
       isBigger() &&
       !verticalTutorialMoved &&
-      verticalTutorialShownAt !== null &&
-      now - verticalTutorialShownAt >= 2000 &&
       playerY !== previousY
     ) {
       verticalTutorialMoved = true;
@@ -1860,7 +1984,9 @@ if (!room.nodeGrounded) {
 
     // CENTER ROOM TRANSITIONS
     if (currentRoom === "center") {
-      if (playerX <= 0) {
+      if (storyPhase === "intro" || storyPhase === "introDialogue") {
+        playerX = Math.max(0, Math.min(WIDTH - size, playerX));
+      } else if (playerX <= 0) {
         changeRoom("left");
 
       } else if (playerX + size >= WIDTH) {
@@ -2103,6 +2229,7 @@ if (!room.collected && !room.absorbing) {
     // DOOR INTERACTION
     if (
       keys.has("Space") &&
+      (nodesCollected < 2 || storyPhase === "escape" || storyPhase === "done") &&
       now - lastDoorInteraction > 600 &&
       nearDoor()
     ) {
@@ -2180,7 +2307,7 @@ if (!room.collected && !room.absorbing) {
     lastTime = now;
 
     update(delta, now);
-    updateTutorial();
+    updateTutorial(now);
     draw(now);
     updateUI(now);
 
@@ -2247,6 +2374,10 @@ if (!room.collected && !room.absorbing) {
 
     canvas.style.cursor = "pointer";
 
+    storyPhase = "intro";
+    introStartedAt = null;
+    storyLines = [];
+    storyNext = null;
     // RESET TUTORIAL
     doorTutorialComplete = false;
     tutorialStep = 0;
@@ -2309,6 +2440,11 @@ if (event.code === "KeyT" && gameStarted && !gameWon) {
     }
   }
 
+  storyPhase = "done";
+  storyLines = [];
+  storyNext = null;
+  dialogueBox.style.cssText = normalDialogueStyle;
+  dialogueText.style.color = "";
   // Skip all tutorial instructions
   tutorialStep = 2;
   tutorialMoved = true;
@@ -2339,6 +2475,15 @@ if (event.code === "KeyT" && gameStarted && !gameWon) {
       nextLevelAt !== null
     ) {
       return;
+    }
+
+    if (storyLines.length) {
+      if (event.code === "KeyE") {
+        event.preventDefault();
+        if (!event.repeat) advanceStory();
+        return;
+      }
+
     }
 
     if (simonActive) {
