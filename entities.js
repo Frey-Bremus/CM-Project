@@ -104,7 +104,7 @@
 
   // SPEED SETTINGS
   const SPEED = 65;
-  const NODE_SPEED = 35;
+  const NODE_SPEED = 55;
   const NODE_ESCAPE_RANGE = 70;
   const ABSORB_DURATION = 400;
   const ROOM_FRAME_DURATION = 300;
@@ -916,10 +916,6 @@ if (
   now - (room.nodeAnimationStart ?? roomEnteredAt)
 );
 
-const step = Math.floor(
-  elapsed / ROOM_FRAME_DURATION
-);
-
 const movementFrames = {
   down: [3, 2, 1],
   right: [5, 6, 7],
@@ -934,50 +930,44 @@ const reverseFrames = {
   up: [16, 3]
 };
 
+const direction = room.nodeDirection || "right";
+
+const isJumping =
+  direction === "up" || direction === "down";
+
+const step = Math.floor(
+  elapsed / (isJumping ? 80 : ROOM_FRAME_DURATION)
+);
+
 let frame = 2;
 
-if (room.nodeReversing) {
-  const frames = reverseFrames[room.nodeDirection];
+if (room.nodeReversing && reverseFrames[direction]) {
+  const frames = reverseFrames[direction];
 
   frame = frames[
     Math.min(step, frames.length - 1)
   ] - 1;
 
-} else if (movementFrames[room.nodeDirection]) {
-  const frames = movementFrames[room.nodeDirection];
+} else if (movementFrames[direction]) {
+  const frames = movementFrames[direction];
 
-  if (step < frames.length) {
+  if (isJumping) {
+    // PLAY JUMP ANIMATION AND HOLD LAST FRAME
+    frame = frames[
+      Math.min(step, frames.length - 1)
+    ] - 1;
+
+  } else if (step < frames.length) {
     frame = frames[step] - 1;
+
   } else {
-    // REPEAT LAST TWO MOVEMENT FRAMES
+    // REPEAT LAST TWO RUNNING FRAMES
     const index =
       frames.length - 2 +
       (step - frames.length) % 2;
 
     frame = frames[index] - 1;
   }
-}
-if (room.nodeDirection === "right") {
-  // 6, 7, 8, 7, 8...
-  if (step < 3) {
-    frame = 5 + step;
-  } else {
-    frame = 6 + (step - 3) % 2;
-  }
-
-} else if (room.nodeDirection === "left") {
-  // 8, 7, 6, 7, 6...
-  if (step < 3) {
-    frame = 7 - step;
-  } else {
-    frame = 6 - (step - 3) % 2;
-  }
-
-} else {
-  // IDLE: 1-5 REPEATING
-  frame = Math.floor(
-    elapsed / NODE_IDLE_DURATION
-  ) % 5;
 }
 
   const column = frame % NODE_COLUMNS;
@@ -1436,6 +1426,21 @@ ctx.drawImage(
 function moveNode(room, delta, now) {
   if (room.collected || room.absorbing) return;
 
+  const FLOOR_Y = HEIGHT - 16;
+  const LEFT_BOUNDARY = 32;
+  const RIGHT_BOUNDARY = WIDTH - 32;
+  const GRAVITY = 300;
+
+  // INITIALIZE NODE
+  if (room.nodeVelocityY === undefined) {
+    room.nodeVelocityY = 0;
+    room.nodeY = FLOOR_Y;
+    room.nodeGrounded = true;
+    room.nodeRunDirection = 1;
+    room.nextJumpTime = now + 300 + Math.random() * 1000;
+    room.nodeJumpSpeed = 75;
+  }
+
   const playerCenterX = playerX + playerSize() / 2;
   const playerCenterY = playerY + SPRITE_SIZE - 18;
 
@@ -1444,79 +1449,109 @@ function moveNode(room, delta, now) {
 
   const distance = Math.hypot(dx, dy);
 
-  let angle;
-
-  if (distance < NODE_ESCAPE_RANGE) {
-    angle = Math.atan2(dy, dx);
-  } else {
-    angle = now / 700;
-  }
-
   const previousX = room.nodeX;
   const previousY = room.nodeY;
 
-  room.nodeX += Math.cos(angle) * NODE_SPEED * delta;
-  room.nodeY += Math.sin(angle) * NODE_SPEED * delta;
+const atLeftWall = room.nodeX <= LEFT_BOUNDARY + 15;
+const atRightWall = room.nodeX >= RIGHT_BOUNDARY - 15;
 
-  // KEEP NODE INSIDE THE ROOM
+  // CHECK IF NODE IS CORNERED
+  const cornered =
+    (atLeftWall && dx <= 0) ||
+    (atRightWall && dx >= 0);
+
+  if (room.nodeGrounded) {
+
+    // RUN AWAY FROM PLAYER
+    if (distance < NODE_ESCAPE_RANGE) {
+      room.nodeRunDirection = dx >= 0 ? 1 : -1;
+    }
+
+    // RANDOM JUMPS WHILE BEING CHASED
+const randomJump =
+  distance < NODE_ESCAPE_RANGE &&
+  now >= room.nextJumpTime &&
+  room.nodeX > LEFT_BOUNDARY + 85 &&
+  room.nodeX < RIGHT_BOUNDARY - 85;
+
+    // JUMP OVER PLAYER WHEN CORNERED
+    const cornerJump =
+  cornered && distance < 65;
+
+    if (cornerJump || randomJump) {
+
+      if (atLeftWall) {
+  room.nodeRunDirection = 1;
+} else if (atRightWall) {
+  room.nodeRunDirection = -1;
+}
+
+      // RANDOM JUMP HEIGHT
+      room.nodeVelocityY = -(150 + Math.random() * 5);
+      // RANDOM JUMP SPEED
+      room.nodeJumpSpeed = 65 + Math.random() * 30;
+
+      // ENSURE CORNER JUMPS ARE HIGH ENOUGH
+      if (cornerJump) {
+        room.nodeVelocityY = -(145 + Math.random() * 5);
+        room.nodeJumpSpeed = 85 + Math.random() * 10;
+      }
+
+      room.nodeGrounded = false;
+    }
+  }
+// PREVENT JUMPING IN PLACE AGAINST WALLS
+
+  // HORIZONTAL MOVEMENT
+  const speed = room.nodeGrounded
+    ? NODE_SPEED
+    : room.nodeJumpSpeed;
+
+  if (room.nodeGrounded || room.nodeY < FLOOR_Y - 15 ||
+    room.nodeVelocityY >= 0) {
+  room.nodeX += room.nodeRunDirection * speed * delta;
+}
+
+  // JUMP PHYSICS
+  if (!room.nodeGrounded) {
+    room.nodeVelocityY += GRAVITY * delta;
+    room.nodeY += room.nodeVelocityY * delta;
+
+    // LAND ON FLOOR
+    if (room.nodeY >= FLOOR_Y) {
+      room.nodeY = FLOOR_Y;
+      room.nodeVelocityY = 0;
+      room.nodeGrounded = true;
+
+      // RANDOM DELAY BEFORE NEXT JUMP
+      room.nextJumpTime = now + 1200 + Math.random() * 1000;
+    }
+  }
+
+  // KEEP NODE INSIDE BOUNDARIES
   room.nodeX = Math.max(
-    32,
-    Math.min(WIDTH - 32, room.nodeX)
+    LEFT_BOUNDARY,
+    Math.min(RIGHT_BOUNDARY, room.nodeX)
   );
 
-  room.nodeY = Math.max(
-    46,
-    Math.min(HEIGHT - 16, room.nodeY)
-  );
+  // DETERMINE ANIMATION
+  let direction = room.nodeDirection || "right";
 
-  const movementX = room.nodeX - previousX;
-  const movementY = room.nodeY - previousY;
+if (!room.nodeGrounded) {
+  direction = room.nodeVelocityY < 0
+    ? "up"
+    : "down";
 
-  let direction = "idle";
+  } else if (room.nodeX < previousX) {
+    direction = "left";
 
-  if (Math.abs(movementX) > Math.abs(movementY)) {
-    direction = movementX > 0 ? "right" : "left";
-  } else if (movementY !== 0) {
-    direction = movementY > 0 ? "down" : "up";
+  } else if (room.nodeX > previousX) {
+    direction = "right";
   }
 
-  const reverseFrames = {
-    down: [1, 2, 3],
-    right: [8, 9],
-    left: [12, 13],
-    up: [16, 3]
-  };
-
-  if (!room.nodeDirection) {
-    room.nodeDirection = direction;
-    room.nodeAnimationStart = now;
-  }
-
-  // FINISH REVERSE ANIMATION
-    // FINISH REVERSE ANIMATION
-  if (room.nodeReversing) {
-    const duration =
-      reverseFrames[room.nodeDirection].length *
-      ROOM_FRAME_DURATION;
-
-    if (now - room.nodeAnimationStart >= duration) {
-      room.nodeReversing = false;
-      room.nodeDirection = room.nextNodeDirection;
-      room.nodeAnimationStart = now;
-    }
-
-    return;
-  }
-
-  // START REVERSE WHEN CHANGING DIRECTION
+  // RESET ANIMATION WHEN DIRECTION CHANGES
   if (room.nodeDirection !== direction) {
-    if (room.nodeDirection === "idle") {
-      room.nodeDirection = direction;
-    } else {
-      room.nextNodeDirection = direction;
-      room.nodeReversing = true;
-    }
-
+    room.nodeDirection = direction;
     room.nodeAnimationStart = now;
   }
 }
