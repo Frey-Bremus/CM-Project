@@ -412,6 +412,299 @@ const movingNodeSheet = loadImage(
     "images/Shapes.png"
   );
 
+  // TARGET PUZZLE
+  const targetSheet = loadImage(
+    "images/Target & Crosshair.png"
+  );
+
+  const TARGET_SIZE = 40;
+  const TARGET_COUNT = 5;
+
+  let targetActive = false;
+  let targets = [];
+  let targetPointer = null;
+  let targetPixels = null;
+  let targetFrameSize = 0;
+  let targetCursorBefore = "";
+  let targetTouchBefore = "";
+  let targetMissUntil = 0;
+
+  // HTML TARGET PUZZLE INSTRUCTIONS
+  const targetHUD = document.createElement("div");
+  targetHUD.style.cssText = "position:absolute;left:0;right:0;top:0;height:17.1875%;z-index:20;pointer-events:none;background:#101625;color:#bde8ff;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12%;font-family:'Press Start 2P',monospace;font-size:clamp(8px,1.7vw,26px);text-align:center;line-height:1.3";
+  const targetInstruction = document.createElement("div");
+  targetInstruction.textContent = "CLICK THE BLUE RINGS";
+  const targetProgress = document.createElement("div");
+  targetHUD.append(targetInstruction, targetProgress);
+  document.getElementById("game-container").appendChild(targetHUD);
+
+  // START TARGET PUZZLE
+  function openTargetPuzzle() {
+    targetActive = true;
+    targetHUD.style.display = "flex";
+
+    keys.clear();
+
+    targetPointer = null;
+    targetMissUntil = 0;
+
+    targetCursorBefore = canvas.style.cursor;
+    targetTouchBefore = canvas.style.touchAction;
+
+    canvas.style.cursor = "none";
+    canvas.style.touchAction = "none";
+
+    dialogueBox.classList.add("hidden");
+    nodeCounter.classList.add("hidden");
+
+    targets = Array.from(
+      { length: TARGET_COUNT },
+      (_, i) => {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 24 + Math.random() * 12;
+
+        return {
+          x: 28 + i * 50,
+          y: i % 2 ? 92 : 48,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed
+        };
+      }
+    );
+  }
+
+  // READ TARGET SPRITE PIXELS
+  function prepareTargetPixels() {
+    if (targetPixels) return true;
+
+    if (
+      !targetSheet.complete ||
+      !targetSheet.naturalWidth
+    ) {
+      return false;
+    }
+
+    targetFrameSize = targetSheet.naturalWidth / 2;
+
+    const buffer = document.createElement("canvas");
+
+    buffer.width = targetFrameSize;
+    buffer.height = targetSheet.naturalHeight;
+
+    const pixelCtx = buffer.getContext("2d");
+
+    pixelCtx.drawImage(targetSheet, 0, 0);
+
+    targetPixels = pixelCtx.getImageData(
+      0,
+      0,
+      buffer.width,
+      buffer.height
+    ).data;
+
+    return true;
+  }
+
+  // MOVE TARGETS AROUND THE ROOM
+  function updateTargetPuzzle(delta) {
+    const half = TARGET_SIZE / 2;
+
+    for (const target of targets) {
+      target.x += target.vx * delta;
+      target.y += target.vy * delta;
+
+      // BOUNCE OFF LEFT AND RIGHT WALLS
+      if (
+        target.x < half ||
+        target.x > WIDTH - half
+      ) {
+        target.x = Math.max(
+          half,
+          Math.min(WIDTH - half, target.x)
+        );
+
+        target.vx *= -1;
+      }
+
+      // BOUNCE OFF TOP AND BOTTOM WALLS
+      if (
+        target.y < 22 + half ||
+        target.y > HEIGHT - half
+      ) {
+        target.y = Math.max(
+          22 + half,
+          Math.min(HEIGHT - half, target.y)
+        );
+
+        target.vy *= -1;
+      }
+    }
+  }
+
+  // DRAW TARGET PUZZLE
+  function drawTargetPuzzle(now) {
+    drawBackground(now);
+
+    ctx.save();
+
+    ctx.imageSmoothingEnabled = false;
+
+    // UPDATE CRISP HTML INSTRUCTIONS
+    targetProgress.style.color = now < targetMissUntil ? "#ff7777" : "#ffffff";
+    targetProgress.textContent = now < targetMissUntil
+      ? "BLUE ONLY!"
+      : `${TARGET_COUNT - targets.length}/${TARGET_COUNT} TARGETS`;
+
+    if (prepareTargetPixels()) {
+      // DRAW MOVING TARGETS
+      for (const target of targets) {
+        ctx.drawImage(
+          targetSheet,
+          0,
+          0,
+          targetFrameSize,
+          targetSheet.naturalHeight,
+          Math.round(target.x - TARGET_SIZE / 2),
+          Math.round(target.y - TARGET_SIZE / 2),
+          TARGET_SIZE,
+          TARGET_SIZE
+        );
+      }
+
+      // DRAW CROSSHAIR CURSOR
+      if (targetPointer) {
+        ctx.drawImage(
+          targetSheet,
+          targetFrameSize,
+          0,
+          targetFrameSize,
+          targetSheet.naturalHeight,
+          Math.round(targetPointer.x - 24),
+          Math.round(targetPointer.y - 24),
+          48,
+          48
+        );
+      }
+
+    } else {
+      ctx.fillText(
+        "Loading target artwork...",
+        WIDTH / 2,
+        HEIGHT / 2
+      );
+    }
+
+    ctx.restore();
+  }
+
+  // TRACK CROSSHAIR POSITION
+  canvas.addEventListener("pointermove", event => {
+    if (targetActive) {
+      targetPointer = getPuzzlePointer(event);
+    }
+  });
+
+  canvas.addEventListener("pointerleave", () => {
+    targetPointer = null;
+  });
+
+  // COMPLETE TARGET PUZZLE
+  function completeTargetPuzzle() {
+    targetActive = false;
+    targetHUD.style.display = "none";
+    targetPointer = null;
+
+    canvas.style.cursor = targetCursorBefore;
+    canvas.style.touchAction = targetTouchBefore;
+
+    keys.clear();
+
+    nodeCounter.classList.remove("hidden");
+
+    if (totalNodes >= 6) {
+      leftDoorOpened = true;
+      rightDoorOpened = true;
+
+      winGame();
+
+    } else {
+      showMessage("Target puzzle complete!");
+    }
+  }
+
+  // CHECK TARGET CLICKS
+  canvas.addEventListener("pointerdown", event => {
+    if (
+      !targetActive ||
+      event.button !== 0 ||
+      !prepareTargetPixels()
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+
+    const pointer = getPuzzlePointer(event);
+
+    targetPointer = pointer;
+
+    for (let i = targets.length - 1; i >= 0; i--) {
+      const target = targets[i];
+
+      const x = Math.floor(
+        (
+          pointer.x -
+          Math.round(target.x - TARGET_SIZE / 2)
+        ) * targetFrameSize / TARGET_SIZE
+      );
+
+      const y = Math.floor(
+        (
+          pointer.y -
+          Math.round(target.y - TARGET_SIZE / 2)
+        ) * targetSheet.naturalHeight / TARGET_SIZE
+      );
+
+      // CHECK IF CLICK IS INSIDE TARGET SPRITE
+      if (
+        x < 0 ||
+        x >= targetFrameSize ||
+        y < 0 ||
+        y >= targetSheet.naturalHeight
+      ) {
+        continue;
+      }
+
+      const offset =
+        (y * targetFrameSize + x) * 4;
+
+      const [r, g, b, a] =
+        targetPixels.subarray(offset, offset + 4);
+
+      // IGNORE TRANSPARENT PIXELS
+      if (a < 128) continue;
+
+      // ONLY ACCEPT BLUE PIXELS
+      if (
+        b > r + 25 &&
+        b > g + 15
+      ) {
+        targets.splice(i, 1);
+
+        if (targets.length === 0) {
+          completeTargetPuzzle();
+        }
+
+        return;
+      }
+
+      break;
+    }
+
+    // INCORRECT CLICK
+    targetMissUntil = performance.now() + 650;
+  });
+
   // ROOM VARIABLES
   let roomEnteredAt = 0;
   let leftDoorOpened = false;
@@ -903,7 +1196,7 @@ const movingNodeSheet = loadImage(
   function updateUI(now) {
     if (gameWon) return;
 
-    if (puzzleActive || simonActive) {
+    if (puzzleActive || simonActive || targetActive) {
       nodeCounter.classList.add("hidden");
       dialogueBox.classList.add("hidden");
       return;
@@ -1668,6 +1961,13 @@ ctx.drawImage(
 
     nodeCount.textContent = totalNodes;
 
+    // START TARGET PUZZLE AFTER BOTTOM-LEFT NODE
+    if (room === rooms.leftLower) {
+      currentRoom = "leftLower";
+      openTargetPuzzle();
+      return;
+    }
+
     if (totalNodes >= 6) {
       leftDoorOpened = true;
       rightDoorOpened = true;
@@ -1883,6 +2183,10 @@ if (!room.nodeGrounded) {
 }
   // UPDATE GAME
   function update(delta, now) {
+        if (targetActive) {
+      updateTargetPuzzle(delta);
+      return;
+    }
     updateLeverPull(now);
     updateCage(now);
 
@@ -1925,7 +2229,20 @@ if (!room.nodeGrounded) {
       return;
     }
 
+        // FINISH BOTTOM-LEFT NODE ABSORPTION
+    if (
+      currentRoom === "leftLower" &&
+      rooms.leftLower.absorbing
+    ) {
+      if (
+        now - rooms.leftLower.absorbStart >=
+        ABSORB_DURATION
+      ) {
+        finishAbsorption(rooms.leftLower);
+      }
 
+      return;
+    }
     // MOVEMENT KEYS
     const left =
       keys.has("ArrowLeft") || keys.has("KeyA");
@@ -2183,7 +2500,7 @@ if (!room.nodeGrounded) {
     }
 
     // PREVENT ERRORS IN ROOMS WITHOUT NODES
-    if (gameWon || !rooms[currentRoom]) return;
+    if (gameWon || targetActive || !rooms[currentRoom]) return;
 
     const room = rooms[currentRoom];
 
@@ -2319,6 +2636,11 @@ if (!room.collected && !room.absorbing) {
 
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
 
+    if (targetActive) {
+      drawTargetPuzzle(now);
+      return;
+    }
+
     if (simonActive) {
       drawSimonPuzzle(now);
       return;
@@ -2415,6 +2737,17 @@ if (!room.collected && !room.absorbing) {
     simonFlashUntil = 0;
     simonUI.hidden = true;
 
+    // RESET TARGET PUZZLE
+    if (targetActive) {
+      canvas.style.cursor = targetCursorBefore;
+      canvas.style.touchAction = targetTouchBefore;
+    }
+    targetActive = false;
+    targetHUD.style.display = "none";
+    targets = [];
+    targetPointer = null;
+    targetMissUntil = 0;
+
     // RESET SHAPES PUZZLE
     puzzleActive = false;
     puzzleShapes = [];
@@ -2459,6 +2792,10 @@ if (!room.collected && !room.absorbing) {
 
   // KEYBOARD CONTROLS
   window.addEventListener("keydown", event => {
+    if (targetActive) {
+      event.preventDefault();
+      return;
+    }
     // TEMPORARY DEV SHORTCUT: SKIP TUTORIAL
 if (event.code === "KeyT" && gameStarted && !gameWon) {
   event.preventDefault();
