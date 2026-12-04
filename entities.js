@@ -32,14 +32,27 @@
     <div style="width:85%;padding:5%;background:#101625;border:3px solid #76b8dc;box-shadow:4px 4px 0 #080b12;line-height:1.8">
       <h2 style="font-size:clamp(10px,2.5vw,32px)">CONGRATS!</h2>
       <p style="font-size:clamp(8px,1.5vw,20px)">You beat the game!</p>
-      <p style="font-size:clamp(7px,1vw,14px)">6/6 NODES COLLECTED</p>
+      <p style="font-size:clamp(7px,1vw,14px)">7/7 NODES COLLECTED</p>
     </div>
   `;
 
   document.getElementById("game-container").appendChild(victoryModal);
   nodeCount.nextSibling.textContent = "/2";
 
+  const normalCounterStyle = nodeCounter.style.cssText;
+  const normalCountStyle = nodeCount.style.cssText;
+  let finalNodeRevealed = false;
+  let finalRevealAt = 0;
+  let finalGlitchStart = 0;
+  let finalGlitchUntil = 0;
   function winGame() {
+    if (totalNodes === 6) {
+      if (!finalNodeRevealed && !finalRevealAt) {
+        finalRevealAt = performance.now() + 3000;
+      }
+      return;
+    }
+    if (totalNodes < 7) return;
     gameWon = true;
     keys.clear();
     dialogueBox.classList.add("hidden");
@@ -64,7 +77,7 @@
   // IDLE ANIMATIONS
   const IDLE_FRAMES = 7;
   const BIGGER_IDLE_FRAMES = 6;
-  const IDLE_DURATION = 250;
+  const IDLE_DURATION = 150;
 
   // LEFT ANIMATION
   const LEFT_START = 8;
@@ -106,6 +119,10 @@
 
   // SPEED SETTINGS
   const SPEED = 65;
+  const SPRINT_MULTIPLIER = 1.5;
+  let sprintTutorialPending = false;
+  let sprintUnlocked = false;
+  let postTutorialNodeHintRoom = null;
   const NODE_SPEED = 55;
   const NODE_ESCAPE_RANGE = 70;
   const ABSORB_DURATION = 400;
@@ -412,6 +429,195 @@ const movingNodeSheet = loadImage(
     "images/Shapes.png"
   );
 
+  // RHYTHM PUZZLE (TOP RIGHT)
+  const RHYTHM_COLORS = ["#65d99b", "#ff7777", "#f5d76e", "#72baff"];
+  const RHYTHM_COUNT = 10;
+  const RHYTHM_PASS = 5;
+  const RHYTHM_WINDOW = 650;
+  const RHYTHM_TRAVEL = 1400;
+  let rhythmActive = false;
+  let rhythmWaiting = false;
+  let rhythmNotes = [];
+  let rhythmStart = 0;
+  let rhythmNextSpawn = 500;
+  let rhythmHits = 0;
+  let rhythmFeedback = "";
+  let rhythmFeedbackUntil = 0;
+  let rhythmResult = "";
+  let rhythmResultAt = 0;
+  let rhythmAudio;
+
+
+  // HTML rhythm overlay (no canvas drawing required).
+  const rhythmUI = document.createElement("div");
+  rhythmUI.id = "rhythm-puzzle";
+  rhythmUI.style.cssText = "position:absolute;inset:0;z-index:22;display:none;flex-direction:column;align-items:center;justify-content:space-evenly;background:#101625;color:#bde8ff;font-family:'Press Start 2P',monospace;font-size:clamp(8px,1.25vw,20px);text-align:center;box-sizing:border-box;user-select:none;cursor:default";
+  rhythmUI.innerHTML = `
+    <div>CLICK THE MATCHING COLOR IN THE WHITE ZONE!</div>
+    <div id="rhythm-score"></div>
+    <div id="rhythm-track" style="position:relative;width:80%;height:54%;display:grid;grid-template-columns:repeat(4,1fr);overflow:hidden;border:2px solid #47617b;box-sizing:border-box"></div>
+    <div id="rhythm-buttons" style="width:80%;height:18%;display:grid;grid-template-columns:repeat(4,1fr);gap:4px"></div>
+    <div id="rhythm-feedback" style="min-height:1.3em"></div>`;
+  document.getElementById("game-container").appendChild(rhythmUI);
+  const rhythmTrack = rhythmUI.querySelector("#rhythm-track");
+  const rhythmScore = rhythmUI.querySelector("#rhythm-score");
+  const rhythmStatus = rhythmUI.querySelector("#rhythm-feedback");
+  const rhythmButtons = RHYTHM_COLORS.map((color, lane) => {
+    const column = document.createElement("div");
+    column.style.cssText = `background:${lane % 2 ? "#202c40" : "#182235"};border-right:1px solid #47617b`;
+    rhythmTrack.appendChild(column);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("aria-label", ["Green", "Red", "Yellow", "Blue"][lane]);
+    button.style.cssText = `background:${color};border:3px solid #ffffff80;box-shadow:0 3px 0 #080b12;cursor:pointer;min-width:0;padding:0;touch-action:manipulation`;
+    button.addEventListener("pointerdown", event => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      handleRhythmClick(lane);
+    });
+    rhythmUI.querySelector("#rhythm-buttons").appendChild(button);
+    return button;
+  });
+  const rhythmLine = document.createElement("div");
+  rhythmLine.style.cssText = "position:absolute;top:66%;left:0;right:0;height:24%;background:#ffffff20;border-top:2px solid white;border-bottom:2px solid white;box-sizing:border-box;z-index:2;pointer-events:none";
+  rhythmTrack.appendChild(rhythmLine);
+  const rhythmNoteLayer = document.createElement("div");
+  rhythmNoteLayer.style.cssText = "position:absolute;inset:0;pointer-events:none";
+  rhythmTrack.appendChild(rhythmNoteLayer);
+  const rhythmIntro = document.createElement("div");
+  rhythmIntro.style.cssText = "position:absolute;inset:0;z-index:5;display:none;flex-direction:column;align-items:center;justify-content:center;gap:8%;padding:8%;box-sizing:border-box;background:#101625;line-height:1.8";
+  rhythmIntro.innerHTML = `<div style="color:#72d9ff">HOW TO PLAY</div><div>Click the matching colored button when a falling note enters the highlighted zone.</div><div>Hit 5 notes to complete the puzzle.</div><div style="color:#72d9ff">[E to continue]</div>`;
+  rhythmUI.appendChild(rhythmIntro);
+  let rhythmFlashLane = -1;
+
+  function openRhythmPuzzle(now = performance.now(), showInstructions = true) {
+    rhythmWaiting = showInstructions;
+    rhythmIntro.style.display = rhythmWaiting ? "flex" : "none";
+    rhythmActive = true;
+    rhythmUI.style.display = "flex";
+    rhythmFlashLane = -1;
+    rhythmStart = now;
+    rhythmHits = 0;
+    rhythmResult = "";
+    rhythmFeedback = "";
+    rhythmFeedbackUntil = 0;
+    rhythmNotes = Array.from({length: RHYTHM_COUNT}, (_, i) => ({
+      lane: Math.floor(Math.random() * 4),
+      time: null,
+      state: "queued"
+    }));
+    rhythmNoteLayer.replaceChildren();
+    for (const note of rhythmNotes) {
+      note.element = document.createElement("div");
+      note.element.style.cssText = `position:absolute;left:${note.lane * 25 + 4}%;width:17%;height:10%;background:${RHYTHM_COLORS[note.lane]};border:2px solid #ffffff80;box-sizing:border-box;transform:translateY(-50%);display:none`;
+      rhythmNoteLayer.appendChild(note.element);
+    }
+    rhythmNextSpawn = 500;
+    keys.clear();
+    dialogueBox.classList.add("hidden");
+    nodeCounter.classList.add("hidden");
+  }
+
+  function rhythmTone(lane) {
+    try {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) return;
+      rhythmAudio ||= new Audio();
+      if (rhythmAudio.state === "suspended") rhythmAudio.resume().catch(() => {});
+      const t = rhythmAudio.currentTime;
+      const osc = rhythmAudio.createOscillator();
+      const gain = rhythmAudio.createGain();
+      osc.type = "triangle";
+      osc.frequency.value = [261.63, 329.63, 392, 523.25][lane];
+      gain.gain.setValueAtTime(0.07, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(gain).connect(rhythmAudio.destination);
+      osc.start(t);
+      osc.stop(t + 0.17);
+    } catch (_) { /* Audio is optional. */ }
+  }
+
+  function handleRhythmClick(lane) {
+    if (!rhythmActive || rhythmWaiting || rhythmResult) return;
+    rhythmFlashLane = lane;
+    const now = performance.now();
+    const elapsed = now - rhythmStart;
+    const note = rhythmNotes.filter(n => n.state === "pending" && n.lane === lane &&
+      Math.abs(n.time - elapsed) <= RHYTHM_WINDOW)
+      .sort((a,b) => Math.abs(a.time-elapsed)-Math.abs(b.time-elapsed))[0];
+    if (note) {
+      note.state = "hit";
+      rhythmHits++;
+      rhythmFeedback = "NICE!";
+      rhythmTone(lane);
+      if (rhythmHits >= RHYTHM_PASS) {
+        rhythmResult = "success";
+        rhythmResultAt = now;
+      }
+    } else {
+      rhythmFeedback = "MISS!";
+    }
+    rhythmFeedbackUntil = now + 350;
+  }
+
+  function updateRhythmPuzzle(now) {
+    if (rhythmWaiting) return;
+    if (rhythmResult) {
+      if (now < rhythmResultAt + 1600) return;
+      if (rhythmResult === "retry") {
+        openRhythmPuzzle(now, false);
+      } else {
+        rhythmActive = false;
+        rhythmUI.style.display = "none";
+        keys.clear();
+        nodeCounter.classList.remove("hidden");
+        if (totalNodes >= 6) winGame();
+        else showMessage("Rhythm puzzle complete!");
+      }
+      return;
+    }
+    for (const note of rhythmNotes) {
+      if (note.state === "pending" && now - rhythmStart > note.time + RHYTHM_WINDOW) {
+        note.state = "miss";
+        rhythmFeedback = "MISS!";
+        rhythmFeedbackUntil = now + 350;
+      }
+    }
+    const elapsed = now - rhythmStart;
+    const pending = rhythmNotes.filter(n => n.state === "pending").length;
+    const next = rhythmNotes.find(n => n.state === "queued");
+    if (next && pending < RHYTHM_PASS - rhythmHits && elapsed >= rhythmNextSpawn) {
+      next.state = "pending";
+      next.time = elapsed + RHYTHM_TRAVEL;
+      rhythmNextSpawn = elapsed + 1000;
+    }
+    if (rhythmHits >= RHYTHM_PASS || rhythmNotes.every(n => n.state === "hit" || n.state === "miss")) {
+      rhythmResult = rhythmHits >= RHYTHM_PASS ? "success" : "retry";
+      rhythmResultAt = now;
+    }
+  }
+
+  function drawRhythmPuzzle(now) {
+    if (rhythmWaiting) return;
+    const elapsed = now - rhythmStart;
+    rhythmScore.textContent = `HITS: ${rhythmHits}/${RHYTHM_PASS}`;
+    for (const note of rhythmNotes) {
+      if (note.state !== "pending") {
+        note.element.style.display = "none";
+        continue;
+      }
+      const y = 78 - (note.time - elapsed) * 78 / RHYTHM_TRAVEL;
+      note.element.style.display = rhythmResult !== "retry" && note.state === "pending" && y >= -5 && y <= 100 ? "block" : "none";
+      note.element.style.top = `${y}%`;
+    }
+    const flashing = now < rhythmFeedbackUntil;
+    rhythmButtons.forEach((button, lane) => {
+      button.style.filter = flashing && lane === rhythmFlashLane ? "brightness(1.4)" : "none";
+    });
+    rhythmStatus.textContent = rhythmResult === "success" ? "RHYTHM COMPLETE!" : rhythmResult === "retry" ? "TRY AGAIN!" : flashing ? rhythmFeedback : "GET READY!";
+    rhythmStatus.style.color = rhythmResult === "success" || (!rhythmResult && flashing && rhythmFeedback === "NICE!") ? "#65d99b" : rhythmResult === "retry" || (flashing && rhythmFeedback === "MISS!") ? "#ff7777" : "#bde8ff";
+  }
+
   // TARGET PUZZLE
   const targetSheet = loadImage(
     "images/Target & Crosshair.png"
@@ -433,7 +639,7 @@ const movingNodeSheet = loadImage(
   const targetHUD = document.createElement("div");
   targetHUD.style.cssText = "position:absolute;left:0;right:0;top:0;height:17.1875%;z-index:20;pointer-events:none;background:#101625;color:#bde8ff;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12%;font-family:'Press Start 2P',monospace;font-size:clamp(8px,1.7vw,26px);text-align:center;line-height:1.3";
   const targetInstruction = document.createElement("div");
-  targetInstruction.textContent = "CLICK THE BLUE RINGS";
+  targetInstruction.textContent = "HIT THE CENTER!";
   const targetProgress = document.createElement("div");
   targetHUD.append(targetInstruction, targetProgress);
   document.getElementById("game-container").appendChild(targetHUD);
@@ -543,7 +749,14 @@ const movingNodeSheet = loadImage(
 
   // DRAW TARGET PUZZLE
   function drawTargetPuzzle(now) {
-    drawBackground(now);
+    if (useRedRoomArtwork(now) && currentRoom === "center") {
+      ctx.save();
+      ctx.filter = "grayscale(1) sepia(1) saturate(7) hue-rotate(315deg)";
+      drawBackground(now);
+      ctx.restore();
+    } else {
+      drawBackground(now);
+    }
 
     ctx.save();
 
@@ -552,7 +765,7 @@ const movingNodeSheet = loadImage(
     // UPDATE CRISP HTML INSTRUCTIONS
     targetProgress.style.color = now < targetMissUntil ? "#ff7777" : "#ffffff";
     targetProgress.textContent = now < targetMissUntil
-      ? "BLUE ONLY!"
+      ? "HIT CLOSER!"
       : `${TARGET_COUNT - targets.length}/${TARGET_COUNT} TARGETS`;
 
     if (prepareTargetPixels()) {
@@ -684,11 +897,15 @@ const movingNodeSheet = loadImage(
       // IGNORE TRANSPARENT PIXELS
       if (a < 128) continue;
 
-      // ONLY ACCEPT BLUE PIXELS
-      if (
-        b > r + 25 &&
-        b > g + 15
-      ) {
+  
+      // ACCEPT BLUE, RED, AND YELLOW PIXELS
+const isBlue = b > r + 25 && b > g + 15;
+
+const isRed = r > g + 25 && r > b + 25;
+
+const isYellow = r > b + 25 && g > b + 25;
+
+if (isBlue || isRed || isYellow) {
         targets.splice(i, 1);
 
         if (targets.length === 0) {
@@ -829,6 +1046,10 @@ const movingNodeSheet = loadImage(
 
   // TUTORIAL VARIABLES
   let storyPhase = "intro";
+  let secondGrowthPending = false;
+  let secondGrowthFlashUntil = 0;
+  let secondGrowthFlashQueued = false;
+  let secondGrowthDone = false;
   const INTRO_WAIT_DURATION = 3000;
   let introStartedAt = null;
   let storyLines = [];
@@ -1183,7 +1404,7 @@ const movingNodeSheet = loadImage(
 
   // CHECK WHETHER PLAYER HAS TRANSFORMED
   function isBigger() {
-    return level > 1 || nodesCollected >= 2;
+    return level > 1 || (nodesCollected >= 2 && storyPhase !== "awaitGrowth");
   }
 
   // SHOW DIALOGUE MESSAGE
@@ -1196,7 +1417,7 @@ const movingNodeSheet = loadImage(
   function updateUI(now) {
     if (gameWon) return;
 
-    if (puzzleActive || simonActive || targetActive) {
+    if (puzzleActive || simonActive || targetActive || rhythmActive) {
       nodeCounter.classList.add("hidden");
       dialogueBox.classList.add("hidden");
       return;
@@ -1205,13 +1426,64 @@ const movingNodeSheet = loadImage(
     nodeCount.textContent = totalNodes;
 
     nodeCount.nextSibling.textContent =
-      level > 1 ? "/6" : "/2";
+      level > 1 ? (finalNodeRevealed ? "/7" : "/6") : "/2";
+
+    if (finalNodeRevealed) {
+      nodeCounter.style.background = "#080000";
+      nodeCounter.style.color = "#ff3030";
+      nodeCounter.style.borderColor = "#e32636";
+      nodeCount.style.color = "#ff3030";
+    }
 
     if (backgroundFinished) {
       nodeCounter.classList.remove("hidden");
 
     } else {
       nodeCounter.classList.add("hidden");
+    }
+
+    if (finalRevealAt && !finalNodeRevealed) {
+      dialogueBox.style.cssText = normalDialogueStyle;
+      dialogueText.style.color = "";
+      dialogueText.textContent = "6/6 NODES COLLECTED";
+      dialogueBox.classList.remove("hidden");
+      return;
+    }
+    if (finalNodeRevealed && now < finalGlitchUntil + 4000) {
+      dialogueBox.style.cssText = normalDialogueStyle;
+      dialogueBox.style.background = "#080000";
+      dialogueBox.style.borderColor = "#e32636";
+      dialogueText.style.color = "#ff3030";
+      dialogueText.textContent = "ONE NODE REMAINS";
+      dialogueBox.classList.remove("hidden");
+      return;
+    }
+    if (finalNodeRevealed) {
+      dialogueBox.style.cssText = normalDialogueStyle;
+      dialogueText.style.color = "";
+    }
+    if (secondGrowthPending) {
+      if (secondGrowthFlashQueued) {
+        secondGrowthFlashQueued = false;
+        secondGrowthFlashUntil = now + 500;
+      }
+      dialogueBox.style.cssText = normalDialogueStyle;
+      dialogueText.style.color = "";
+      if (now < secondGrowthFlashUntil) {
+        dialogueBox.style.background = "#080000";
+        dialogueBox.style.borderColor = "#e32636";
+        dialogueBox.style.color = "#ff3030";
+        dialogueText.style.color = "#ff3030";
+      }
+      dialogueText.textContent = "Press E to grow.";
+      dialogueBox.classList.remove("hidden");
+      return;
+    }
+
+    if (sprintTutorialPending) {
+      dialogueText.textContent = "SPRINT UNLOCKED! Hold SHIFT while moving to sprint.";
+      dialogueBox.classList.remove("hidden");
+      return;
     }
 
     if (exploreAfterAlarm) {
@@ -1230,7 +1502,7 @@ const movingNodeSheet = loadImage(
       if (cageOpeningAt !== null) {
         dialogueText.textContent = rooms.rightLower.collected
           ? "Node collected!"
-          : cageOpen ? "Chase the node to collect it!" : "All four answers are correct! Opening the cage...";
+          : cageOpen ? (postTutorialNodeHintRoom === rooms.rightLower ? "Chase the node to collect it!" : "Cage open!") : "All four answers are correct! Opening the cage...";
         dialogueBox.classList.remove("hidden");
         return;
       }
@@ -1265,6 +1537,11 @@ const movingNodeSheet = loadImage(
       }
       fragment.append(visible.slice(cursor), "\n[E to continue]");
       dialogueText.replaceChildren(fragment);
+      dialogueBox.classList.remove("hidden");
+      return;
+    }
+    if (storyPhase === "awaitGrowth") {
+      dialogueText.textContent = "Press E to grow.";
       dialogueBox.classList.remove("hidden");
       return;
     }
@@ -1456,6 +1733,13 @@ for (const [index, x] of leverPositions.entries()) {
   }
 
   // DRAW BACKGROUND
+  function useRedRoomArtwork(now) {
+    if (!finalNodeRevealed) return false;
+    if (now >= finalGlitchUntil) return true;
+    const elapsed = Math.max(0, now - finalGlitchStart);
+    return elapsed < 100 || (elapsed >= 900 && elapsed < 1350) || elapsed >= 1800;
+  }
+
   function drawBackground(now) {
 
     // NEW LEFT AND RIGHT SECTION ROOMS
@@ -1472,7 +1756,7 @@ for (const [index, x] of leverPositions.entries()) {
 
       ctx.drawImage(
         sheet,
-        section.frame * WIDTH,
+        (section.frame + (useRedRoomArtwork(now) || (now < secondGrowthFlashUntil && Math.floor((500 - (secondGrowthFlashUntil - now)) / 100) !== 1) ? 1 : 0)) * WIDTH,
         0,
         WIDTH,
         HEIGHT,
@@ -1656,6 +1940,9 @@ ctx.drawImage(
     ) {
       column = 5;
     }
+
+    // Seventh frame is the hand-drawn red tutorial room.
+    if (useRedRoomArtwork(now)) column = 6;
 
     ctx.drawImage(
       roomSheet,
@@ -1955,11 +2242,27 @@ ctx.drawImage(
 
     room.absorbing = false;
     room.collected = true;
+    if (postTutorialNodeHintRoom === room) {
+      message = "";
+      messageUntil = 0;
+    }
 
     nodesCollected++;
     totalNodes++;
 
     nodeCount.textContent = totalNodes;
+
+    if (storyPhase === "done" && totalNodes === 4 && !secondGrowthDone) {
+      secondGrowthPending = true;
+      secondGrowthFlashQueued = true;
+    }
+
+    // START RHYTHM PUZZLE AFTER TOP-RIGHT NODE
+    if (room === rooms.rightUpper) {
+      currentRoom = "rightUpper";
+      openRhythmPuzzle();
+      return;
+    }
 
     // START TARGET PUZZLE AFTER BOTTOM-LEFT NODE
     if (room === rooms.leftLower) {
@@ -1979,12 +2282,9 @@ ctx.drawImage(
       storySpeak(["Henry: Test 2: Alverium node collection capability partially confirmed"], null);
     }
     if (storyPhase === "collect" && totalNodes === 2) {
-      storyPhase = "commands";
-      storySpeak([
-        "Henry: Test 2: fully confirmed",
-        "Henry: Sir subject has reached an abnormal size I believe we should shut it down for today",
-        "Victor: Alright! Alright! Quit nagging! Let’s complete the third test first! Ally move up if you can hear me"
-      ], () => { storyPhase = "moveUp"; });
+      storyPhase = "awaitGrowth";
+      storyLines = [];
+      storyNext = null;
     }
 
     // TRANSFORM AFTER COLLECTING TWO NODES
@@ -2183,6 +2483,11 @@ if (!room.nodeGrounded) {
 }
   // UPDATE GAME
   function update(delta, now) {
+    if (rhythmActive) {
+      updateRhythmPuzzle(now);
+      if (rhythmActive) drawRhythmPuzzle(now);
+      return;
+    }
         if (targetActive) {
       updateTargetPuzzle(delta);
       return;
@@ -2265,27 +2570,31 @@ if (!room.nodeGrounded) {
 
     const previousY = playerY;  
 
+    const sprinting = sprintUnlocked && (keys.has("ShiftLeft") || keys.has("ShiftRight")) && ((left !== right) || (up !== down));
+    if (sprinting && sprintTutorialPending) sprintTutorialPending = false;
+    const moveSpeed = SPEED * (sprinting ? SPRINT_MULTIPLIER : 1);
+
     // PLAYER MOVEMENT AND ANIMATIONS
     if (left && !right) {
-      playerX -= SPEED * delta;
+      playerX -= moveSpeed * delta;
       facing = "left";
 
       setSpriteMode("left");
 
     } else if (right && !left) {
-      playerX += SPEED * delta;
+      playerX += moveSpeed * delta;
       facing = "right";
 
       setSpriteMode("right");
 
     } else if (up && !down) {
-      playerY -= SPEED * delta;
+      playerY -= moveSpeed * delta;
       facing = "up";
 
       setSpriteMode("up");
 
     } else if (down && !up) {
-      playerY += SPEED * delta;
+      playerY += moveSpeed * delta;
       facing = "down";
 
       setSpriteMode("down");
@@ -2330,8 +2639,8 @@ if (!room.nodeGrounded) {
       verticalTutorialMoved = true;
     }
 
-    // PRESERVE ORIGINAL ANIMATION SPEED
-    updateSprite(delta * 2);
+    // USE NORMAL ANIMATION SPEED
+    updateSprite(delta * (sprinting ? SPRINT_MULTIPLIER : 1));
 
     const size = playerSize();
 
@@ -2500,9 +2809,15 @@ if (!room.nodeGrounded) {
     }
 
     // PREVENT ERRORS IN ROOMS WITHOUT NODES
-    if (gameWon || targetActive || !rooms[currentRoom]) return;
+    if (gameWon || targetActive || rhythmActive || !rooms[currentRoom]) return;
 
     const room = rooms[currentRoom];
+
+    if (!sprintUnlocked && storyPhase === "done" && !room.collected) {
+      sprintUnlocked = true;
+      sprintTutorialPending = true;
+      postTutorialNodeHintRoom = room;
+    }
 
     // KEEP NODE LOCKED INSIDE CAGE
     if (currentRoom === "rightLower" && !cageOpen) {
@@ -2533,7 +2848,7 @@ if (!room.collected && !room.absorbing) {
   // NEW ROOMS: CHASE THE NODE
   if (sectionRooms[currentRoom]) {
 
-    if (!room.chaseIntroduced && !exploreAfterAlarm && !(message === "Explore the section and collect nodes!" && now <= messageUntil)) {
+    if (room === postTutorialNodeHintRoom && !room.chaseIntroduced && !exploreAfterAlarm && !(message === "Explore the section and collect nodes!" && now <= messageUntil)) {
       room.chaseIntroduced = true;
       showMessage("Chase the node to collect it!");
     }
@@ -2636,6 +2951,10 @@ if (!room.collected && !room.absorbing) {
 
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
 
+    if (rhythmActive) {
+      return;
+    }
+
     if (targetActive) {
       drawTargetPuzzle(now);
       return;
@@ -2651,7 +2970,14 @@ if (!room.collected && !room.absorbing) {
       return;
     }
 
-    drawBackground(now);
+    if (useRedRoomArtwork(now) && currentRoom === "center") {
+      ctx.save();
+      ctx.filter = "grayscale(1) sepia(1) saturate(7) hue-rotate(315deg)";
+      drawBackground(now);
+      ctx.restore();
+    } else {
+      drawBackground(now);
+    }
 
     if (
       currentRoom !== "center" ||
@@ -2660,10 +2986,54 @@ if (!room.collected && !room.absorbing) {
       drawPlayer();
       drawAbsorption(now);
     }
+    drawGrowthGlitch(now);
+  }
+
+  // Frame-by-frame pixel-art distortion, inspired by drawn menu glitches.
+  const growthGlitchBuffer = document.createElement("canvas");
+  growthGlitchBuffer.width = WIDTH;
+  growthGlitchBuffer.height = HEIGHT;
+  const growthGlitchCtx = growthGlitchBuffer.getContext("2d");
+  const growthGlitchFrames = [
+    [[12,18,54,35,-4,2],[151,69,71,37,5,-2]],
+    [[48,8,75,48,6,3],[181,44,53,57,-5,1]],
+    [[4,63,83,49,7,-3],[111,15,92,42,-6,2],[205,88,40,25,3,-2]],
+    [[27,29,69,55,-5,2],[164,12,70,43,4,3]],
+    [[96,47,65,49,3,-2]]
+  ];
+
+  function drawGrowthGlitch(now) {
+    const finalGlitch = now < finalGlitchUntil;
+    if (!finalGlitch && now >= secondGrowthFlashUntil) return;
+    const frame = finalGlitch ? Math.floor(Math.max(0, now - finalGlitchStart) / 25) % growthGlitchFrames.length : Math.max(0, Math.min(4, Math.floor((500 - (secondGrowthFlashUntil - now)) / 100)));
+    growthGlitchCtx.clearRect(0, 0, WIDTH, HEIGHT);
+    growthGlitchCtx.drawImage(canvas, 0, 0);
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    for (const [x,y,w,h,dx,dy] of growthGlitchFrames[frame]) {
+      // Stepped silhouettes rather than uniform scan lines.
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(x,y+4); ctx.lineTo(x+Math.floor(w*.3),y+4);
+      ctx.lineTo(x+Math.floor(w*.3),y); ctx.lineTo(x+w-8,y);
+      ctx.lineTo(x+w-8,y+Math.floor(h*.4)); ctx.lineTo(x+w,y+Math.floor(h*.4));
+      ctx.lineTo(x+w,y+h-6); ctx.lineTo(x+Math.floor(w*.55),y+h-6);
+      ctx.lineTo(x+Math.floor(w*.55),y+h); ctx.lineTo(x+8,y+h);
+      ctx.lineTo(x+8,y+Math.floor(h*.55)); ctx.lineTo(x,y+Math.floor(h*.55));
+      ctx.closePath(); ctx.clip();
+      ctx.drawImage(growthGlitchBuffer, dx, dy);
+      ctx.restore();
+    }
+    ctx.restore();
   }
 
   // GAME LOOP
   function animate(now) {
+    if (finalRevealAt && !finalNodeRevealed && now >= finalRevealAt) {
+      finalNodeRevealed = true;
+      finalGlitchStart = now;
+      finalGlitchUntil = now + 2000;
+    }
     if (!gameStarted) return;
 
     const delta = Math.min(
@@ -2706,6 +3076,15 @@ if (!room.collected && !room.absorbing) {
     nodesCollected = 0;
     level = 1;
     totalNodes = 0;
+    finalNodeRevealed = false;
+    finalRevealAt = 0;
+    nodeCounter.style.cssText = normalCounterStyle;
+    nodeCount.style.cssText = normalCountStyle;
+    finalGlitchStart = 0;
+    finalGlitchUntil = 0;
+    sprintTutorialPending = false;
+    sprintUnlocked = false;
+    postTutorialNodeHintRoom = null;
     gameWon = false;
 
     victoryModal.hidden = true;
@@ -2737,6 +3116,14 @@ if (!room.collected && !room.absorbing) {
     simonFlashUntil = 0;
     simonUI.hidden = true;
 
+    rhythmActive = false;
+    rhythmWaiting = false;
+    rhythmIntro.style.display = "none";
+    rhythmUI.style.display = "none";
+    rhythmNoteLayer.replaceChildren();
+    rhythmNotes = [];
+    rhythmResult = "";
+
     // RESET TARGET PUZZLE
     if (targetActive) {
       canvas.style.cursor = targetCursorBefore;
@@ -2757,6 +3144,10 @@ if (!room.collected && !room.absorbing) {
     canvas.style.cursor = "pointer";
 
     storyPhase = "intro";
+    secondGrowthPending = false;
+    secondGrowthFlashQueued = false;
+    secondGrowthFlashUntil = 0;
+    secondGrowthDone = false;
     introStartedAt = null;
     storyLines = [];
     storyNext = null;
@@ -2792,12 +3183,22 @@ if (!room.collected && !room.absorbing) {
 
   // KEYBOARD CONTROLS
   window.addEventListener("keydown", event => {
+    if (rhythmActive) {
+      event.preventDefault();
+      if (rhythmWaiting && event.code === "KeyE" && !event.repeat) {
+        rhythmWaiting = false;
+        rhythmIntro.style.display = "none";
+        rhythmStart = performance.now();
+        keys.clear();
+      }
+      return;
+    }
     if (targetActive) {
       event.preventDefault();
       return;
     }
     // TEMPORARY DEV SHORTCUT: SKIP TUTORIAL
-if (event.code === "KeyT" && gameStarted && !gameWon) {
+if ((event.code === "KeyT" || event.code === "KeyY") && gameStarted && !gameWon) {
   event.preventDefault();
 
   // Skip opening animation
@@ -2850,7 +3251,34 @@ if (event.code === "KeyT" && gameStarted && !gameWon) {
 
   keys.clear();
 
-  showMessage("Tutorial skipped!");
+  if (event.code === "KeyY" && totalNodes < 6) {
+    for (const [name, room] of Object.entries(rooms)) {
+      room.collected = name !== "leftUpper";
+      room.absorbing = false;
+    }
+    totalNodes = nodesCollected = 5;
+    level = 2;
+    nextLevelAt = null;
+    alarmStartedAt = null;
+    exploreAfterAlarm = false;
+    alarmOverlay.style.opacity = "0";
+    Object.assign(rooms.leftUpper, { nodeX: 205, nodeY: HEIGHT - 16, nodeVelocityY: undefined, nodeRunDirection: 1, collected: false, absorbing: false });
+    secondGrowthPending = false;
+    secondGrowthFlashQueued = false;
+    secondGrowthFlashUntil = 0;
+    secondGrowthDone = true;
+    sprintUnlocked = true;
+    sprintTutorialPending = false;
+    postTutorialNodeHintRoom = null;
+    changeRoom("leftUpper");
+    playerX = 16;
+    playerY = 77;
+    nodeCount.textContent = "5";
+    nodeCount.nextSibling.textContent = "/6";
+    showMessage("Developer skip: collect the sixth node!");
+  } else {
+    showMessage("Tutorial skipped!");
+  }
 
   return;
 }
@@ -2860,6 +3288,34 @@ if (event.code === "KeyT" && gameStarted && !gameWon) {
       gameWon ||
       nextLevelAt !== null
     ) {
+      return;
+    }
+
+    if (secondGrowthPending && event.code === "KeyE") {
+      event.preventDefault();
+      if (event.repeat || secondGrowthFlashQueued || performance.now() < secondGrowthFlashUntil) return;
+      secondGrowthPending = false;
+      secondGrowthDone = true;
+      resetSpriteAnimation();
+      message = "";
+      messageUntil = 0;
+      return;
+    }
+
+    if (storyPhase === "awaitGrowth" && event.code === "KeyE") {
+      event.preventDefault();
+      if (event.repeat) return;
+      storyPhase = "commands";
+      resetSpriteAnimation();
+      verticalTutorialMoved = false;
+      verticalTutorialShownAt = null;
+      message = "";
+      messageUntil = 0;
+      storySpeak([
+        "Henry: Test 2: fully confirmed",
+        "Henry: Sir subject has reached an abnormal size I believe we should shut it down for today",
+        "Victor: Alright! Alright! Quit nagging! Let’s complete the third test first! Ally move up if you can hear me"
+      ], () => { storyPhase = "moveUp"; });
       return;
     }
 
@@ -2894,6 +3350,8 @@ if (event.code === "KeyT" && gameStarted && !gameWon) {
       "KeyD",
       "KeyW",
       "KeyS",
+      "ShiftLeft",
+      "ShiftRight",
       "Space"
     ].includes(event.code)) {
       event.preventDefault();
