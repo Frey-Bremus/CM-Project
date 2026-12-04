@@ -1733,12 +1733,12 @@ for (const [index, x] of leverPositions.entries()) {
   }
 
   // DRAW BACKGROUND
-  function useRedRoomArtwork(now) {
-    if (!finalNodeRevealed) return false;
-    if (now >= finalGlitchUntil) return true;
-    const elapsed = Math.max(0, now - finalGlitchStart);
-    return elapsed < 100 || (elapsed >= 900 && elapsed < 1350) || elapsed >= 1800;
-  }
+function useRedRoomArtwork(now) {
+  if (!finalNodeRevealed) return false;
+  if (now >= finalGlitchUntil) return true;
+  const elapsed = Math.max(0, now - finalGlitchStart);
+  return Math.floor(elapsed / 100) % 2 === 0;
+}
 
   function drawBackground(now) {
 
