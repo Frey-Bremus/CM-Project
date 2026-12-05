@@ -52,7 +52,7 @@
       }
       return;
     }
-    if (totalNodes < 7) return;
+    if (totalNodes < 7 || !ceilingHatchOpened || victoryAt !== null) return;
     gameWon = true;
     keys.clear();
     dialogueBox.classList.add("hidden");
@@ -429,6 +429,14 @@ const movingNodeSheet = loadImage(
     "images/Shapes.png"
   );
 
+  const jigsawSheet = loadImage(
+    "images/Jigsaw Puzzle.png"
+  );
+
+  const jigsawPiecesSheet = loadImage(
+    "images/Puzzle Pieces.png"
+  );
+
   // RHYTHM PUZZLE (TOP RIGHT)
   const RHYTHM_COLORS = ["#65d99b", "#ff7777", "#f5d76e", "#72baff"];
   const RHYTHM_COUNT = 10;
@@ -623,7 +631,7 @@ const movingNodeSheet = loadImage(
     "images/Target & Crosshair.png"
   );
 
-  const TARGET_SIZE = 40;
+  const TARGET_SIZE = 64;
   const TARGET_COUNT = 5;
 
   let targetActive = false;
@@ -765,7 +773,7 @@ const movingNodeSheet = loadImage(
     // UPDATE CRISP HTML INSTRUCTIONS
     targetProgress.style.color = now < targetMissUntil ? "#ff7777" : "#ffffff";
     targetProgress.textContent = now < targetMissUntil
-      ? "HIT CLOSER!"
+      ? "HIT RED OR YELLOW!"
       : `${TARGET_COUNT - targets.length}/${TARGET_COUNT} TARGETS`;
 
     if (prepareTargetPixels()) {
@@ -792,10 +800,10 @@ const movingNodeSheet = loadImage(
           0,
           targetFrameSize,
           targetSheet.naturalHeight,
-          Math.round(targetPointer.x - 24),
-          Math.round(targetPointer.y - 24),
-          48,
-          48
+          Math.round(targetPointer.x - targetFrameSize / 2),
+          Math.round(targetPointer.y - targetSheet.naturalHeight / 2),
+          targetFrameSize,
+          targetSheet.naturalHeight
         );
       }
 
@@ -897,15 +905,11 @@ const movingNodeSheet = loadImage(
       // IGNORE TRANSPARENT PIXELS
       if (a < 128) continue;
 
-  
-      // ACCEPT BLUE, RED, AND YELLOW PIXELS
-const isBlue = b > r + 25 && b > g + 15;
+      // ACCEPT RED AND YELLOW PIXELS
+      const isRed = r > g + 25 && r > b + 25;
+      const isYellow = r > b + 25 && g > b + 25;
 
-const isRed = r > g + 25 && r > b + 25;
-
-const isYellow = r > b + 25 && g > b + 25;
-
-if (isBlue || isRed || isYellow) {
+      if (isRed || isYellow) {
         targets.splice(i, 1);
 
         if (targets.length === 0) {
@@ -996,6 +1000,9 @@ if (isBlue || isRed || isYellow) {
   // GAME VARIABLES
   let gameStarted = false;
   let currentRoom = "center";
+  let groundHatchOpened = false;
+  let ceilingHatchOpened = false;
+  let victoryAt = null;
 
   let playerX = 96;
   let playerY = 77;
@@ -1103,6 +1110,32 @@ if (isBlue || isRed || isYellow) {
   let dragOffsetY = 0;
 
   const SHAPE_SIZE = 34;
+
+  // JIGSAW PUZZLE VARIABLES
+  let jigsawActive = false;
+  let jigsawPieces = [];
+  let draggedJigsawPiece = null;
+  let jigsawPointer = null;
+  let jigsawDragOffsetX = 0;
+  let jigsawDragOffsetY = 0;
+  let jigsawSolvedAt = null;
+
+  const JIGSAW_COLUMNS = 6;
+  const JIGSAW_ROWS = 3;
+  const JIGSAW_SOURCE_TILE = 64;
+  const JIGSAW_PIECE_COUNT = JIGSAW_COLUMNS * JIGSAW_ROWS;
+  // Top-left positions where each crop's colored pixels align with the hidden target panel.
+  const JIGSAW_PIXEL_TARGETS = [
+    { x: 4, y: 6 }, { x: 43, y: 7 }, { x: 77, y: 1 },
+    { x: 115, y: 4 }, { x: 149, y: 4 }, { x: 186, y: 1 },
+    { x: 6, y: 36 }, { x: 41, y: 34 }, { x: 77, y: 29 },
+    { x: 119, y: 36 }, { x: 153, y: 33 }, { x: 186, y: 33 },
+    { x: 6, y: 60 }, { x: 44, y: 64 }, { x: 77, y: 60 },
+    { x: 112, y: 64 }, { x: 151, y: 61 }, { x: 189, y: 64 }
+  ];
+  const JIGSAW_PIXEL_SNAP_TOLERANCE = 4;
+  const JIGSAW_PIECE_WIDTH = JIGSAW_SOURCE_TILE;
+  const JIGSAW_PIECE_HEIGHT = JIGSAW_SOURCE_TILE;
 
   const shapeNames = [
     "square",
@@ -1397,6 +1430,188 @@ if (isBlue || isRed || isYellow) {
     canvas.style.cursor = "grab";
   });
 
+  // OPEN JIGSAW PUZZLE
+  function openJigsawPuzzle() {
+    jigsawActive = true;
+    jigsawSolvedAt = null;
+    draggedJigsawPiece = null;
+    jigsawPointer = null;
+    keys.clear();
+
+    const positions = Array.from({ length: JIGSAW_PIECE_COUNT }, () => ({
+      x: JIGSAW_PIECE_WIDTH / 2 +
+        Math.random() * (WIDTH - JIGSAW_PIECE_WIDTH),
+      y: JIGSAW_PIECE_HEIGHT / 2 +
+        Math.random() * (HEIGHT - JIGSAW_PIECE_HEIGHT)
+    }));
+
+    jigsawPieces = positions.map((position, index) => ({
+      index,
+      x: position.x,
+      y: position.y,
+      placed: false
+    }));
+
+    dialogueBox.classList.add("hidden");
+    nodeCounter.classList.add("hidden");
+    canvas.style.cursor = "grab";
+    canvas.style.touchAction = "none";
+  }
+
+  // DRAW JIGSAW PUZZLE
+  function drawJigsawPuzzle() {
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, WIDTH, HEIGHT);
+
+    if (jigsawSolvedAt !== null) {
+      if (jigsawSheet.complete && jigsawSheet.naturalWidth) {
+        ctx.drawImage(jigsawSheet, 0, 0, WIDTH, HEIGHT, 0, 0, WIDTH, HEIGHT);
+      }
+      return;
+    }
+
+    if (jigsawSheet.complete && jigsawSheet.naturalWidth >= WIDTH * 3) {
+      ctx.drawImage(jigsawSheet, WIDTH * 2, 0, WIDTH, HEIGHT, 0, 0, WIDTH, HEIGHT);
+    }
+
+    for (const piece of jigsawPieces) {
+      if (piece.placed) drawJigsawPiece(piece);
+    }
+    for (const piece of jigsawPieces) {
+      if (!piece.placed && piece !== draggedJigsawPiece) drawJigsawPiece(piece);
+    }
+    if (draggedJigsawPiece) drawJigsawPiece(draggedJigsawPiece);
+  }
+
+  function drawJigsawPiece(piece) {
+    if (!jigsawPiecesSheet.complete || !jigsawPiecesSheet.naturalWidth) return;
+
+    const sourceX = (piece.index % JIGSAW_COLUMNS) * JIGSAW_SOURCE_TILE;
+    const sourceY = Math.floor(piece.index / JIGSAW_COLUMNS) * JIGSAW_SOURCE_TILE;
+    ctx.drawImage(
+      jigsawPiecesSheet,
+      sourceX,
+      sourceY,
+      JIGSAW_SOURCE_TILE,
+      JIGSAW_SOURCE_TILE,
+      piece.x - JIGSAW_PIECE_WIDTH / 2,
+      piece.y - JIGSAW_PIECE_HEIGHT / 2,
+      JIGSAW_PIECE_WIDTH,
+      JIGSAW_PIECE_HEIGHT
+    );
+  }
+
+  function completeJigsawPuzzle() {
+    jigsawActive = false;
+    jigsawSolvedAt = null;
+    draggedJigsawPiece = null;
+    jigsawPointer = null;
+    keys.clear();
+    canvas.style.cursor = "pointer";
+    canvas.style.touchAction = "";
+    nodeCounter.classList.remove("hidden");
+    finishAbsorption(rooms.leftUpper);
+  }
+
+  // DRAG JIGSAW PIECES
+  canvas.addEventListener("pointerdown", event => {
+    if (!jigsawActive || jigsawSolvedAt !== null || draggedJigsawPiece) return;
+    if (event.button !== 0) return;
+
+    event.preventDefault();
+    const pointer = getPuzzlePointer(event);
+
+    for (let i = jigsawPieces.length - 1; i >= 0; i--) {
+      const piece = jigsawPieces[i];
+      if (piece.placed) continue;
+
+      if (
+        Math.abs(pointer.x - piece.x) <= JIGSAW_PIECE_WIDTH / 2 &&
+        Math.abs(pointer.y - piece.y) <= JIGSAW_PIECE_HEIGHT / 2
+      ) {
+        draggedJigsawPiece = piece;
+        jigsawPointer = event.pointerId;
+        jigsawDragOffsetX = pointer.x - piece.x;
+        jigsawDragOffsetY = pointer.y - piece.y;
+        canvas.style.cursor = "grabbing";
+        canvas.setPointerCapture(event.pointerId);
+        break;
+      }
+    }
+  });
+
+  canvas.addEventListener("pointermove", event => {
+    if (
+      !jigsawActive ||
+      !draggedJigsawPiece ||
+      event.pointerId !== jigsawPointer
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    const pointer = getPuzzlePointer(event);
+    draggedJigsawPiece.x = Math.max(
+      0,
+      Math.min(WIDTH, pointer.x - jigsawDragOffsetX)
+    );
+    draggedJigsawPiece.y = Math.max(
+      0,
+      Math.min(HEIGHT, pointer.y - jigsawDragOffsetY)
+    );
+  });
+
+  canvas.addEventListener("pointerup", event => {
+    if (
+      !jigsawActive ||
+      !draggedJigsawPiece ||
+      event.pointerId !== jigsawPointer
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    const target = JIGSAW_PIXEL_TARGETS[draggedJigsawPiece.index];
+    const pieceLeft = draggedJigsawPiece.x - JIGSAW_PIECE_WIDTH / 2;
+    const pieceTop = draggedJigsawPiece.y - JIGSAW_PIECE_HEIGHT / 2;
+    const distanceX = pieceLeft - target.x;
+    const distanceY = pieceTop - target.y;
+
+    if (
+      Math.abs(distanceX) <= JIGSAW_PIXEL_SNAP_TOLERANCE &&
+      Math.abs(distanceY) <= JIGSAW_PIXEL_SNAP_TOLERANCE
+    ) {
+      draggedJigsawPiece.x = target.x + JIGSAW_PIECE_WIDTH / 2;
+      draggedJigsawPiece.y = target.y + JIGSAW_PIECE_HEIGHT / 2;
+      draggedJigsawPiece.placed = true;
+    }
+
+    draggedJigsawPiece = null;
+    jigsawPointer = null;
+    canvas.style.cursor = "grab";
+    if (canvas.hasPointerCapture(event.pointerId)) {
+      canvas.releasePointerCapture(event.pointerId);
+    }
+
+    if (jigsawPieces.every(piece => piece.placed)) {
+      jigsawSolvedAt = performance.now() + 1500;
+    }
+  });
+
+  canvas.addEventListener("pointercancel", event => {
+    if (
+      !jigsawActive ||
+      !draggedJigsawPiece ||
+      event.pointerId !== jigsawPointer
+    ) {
+      return;
+    }
+
+    draggedJigsawPiece = null;
+    jigsawPointer = null;
+    canvas.style.cursor = "grab";
+  });
+
   // PLAYER SIZE
   function playerSize() {
     return SPRITE_SIZE;
@@ -1417,7 +1632,7 @@ if (isBlue || isRed || isYellow) {
   function updateUI(now) {
     if (gameWon) return;
 
-    if (puzzleActive || simonActive || targetActive || rhythmActive) {
+    if (puzzleActive || jigsawActive || simonActive || targetActive || rhythmActive) {
       nodeCounter.classList.add("hidden");
       dialogueBox.classList.add("hidden");
       return;
@@ -1440,6 +1655,17 @@ if (isBlue || isRed || isYellow) {
 
     } else {
       nodeCounter.classList.add("hidden");
+    }
+
+    if (totalNodes >= 7) {
+      dialogueBox.style.cssText = normalDialogueStyle;
+      dialogueBox.style.background = "#080000";
+      dialogueBox.style.borderColor = "#e32636";
+      dialogueBox.style.color = "#ff3030";
+      dialogueText.style.color = "#ff3030";
+      dialogueText.textContent = "ESCAPE";
+      dialogueBox.classList.remove("hidden");
+      return;
     }
 
     if (finalRevealAt && !finalNodeRevealed) {
@@ -1737,7 +1963,7 @@ function useRedRoomArtwork(now) {
   if (!finalNodeRevealed) return false;
   if (now >= finalGlitchUntil) return true;
   const elapsed = Math.max(0, now - finalGlitchStart);
-  return Math.floor(elapsed / 100) % 2 === 0;
+  return Math.floor(elapsed / 125) % 2 === 0;
 }
 
   function drawBackground(now) {
@@ -1895,15 +2121,15 @@ ctx.drawImage(
         HEIGHT
       );
 
-      // Closed hatches at the ceiling and left side of the floor.
+      // Draw the ceiling and ground hatches.
       if (hatchSheet.complete && hatchSheet.naturalWidth) {
         ctx.imageSmoothingEnabled = false;
         const hatchX = (WIDTH - 64) / 2;
-        // Frame 3: upside-down hatch, visible pixels aligned to ceiling.
-        ctx.drawImage(hatchSheet, 128, 0, 64, 64,
+        // Frames 3 and 4: ceiling hatch, closed and open.
+        ctx.drawImage(hatchSheet, ceilingHatchOpened ? 192 : 128, 0, 64, 64,
           hatchX, -29, 64, 64);
-        // Frame 1: upright hatch, visible pixels aligned to floor.
-        ctx.drawImage(hatchSheet, 0, 0, 64, 64,
+        // Frames 1 and 2: ground hatch, closed and open.
+        ctx.drawImage(hatchSheet, groundHatchOpened ? 64 : 0, 0, 64, 64,
           32, HEIGHT - 45, 64, 64);
       }
 
@@ -2488,8 +2714,14 @@ if (!room.nodeGrounded) {
       if (rhythmActive) drawRhythmPuzzle(now);
       return;
     }
-        if (targetActive) {
+    if (targetActive) {
       updateTargetPuzzle(delta);
+      return;
+    }
+    if (jigsawActive) {
+      if (jigsawSolvedAt !== null && now >= jigsawSolvedAt) {
+        completeJigsawPuzzle();
+      }
       return;
     }
     updateLeverPull(now);
@@ -2873,7 +3105,11 @@ if (!room.collected && !room.absorbing) {
       playerTop <= nodeBottom;
 
     if (touching) {
-      startAbsorption(room, now);
+      if (currentRoom === "leftUpper") {
+        openJigsawPuzzle();
+      } else {
+        startAbsorption(room, now);
+      }
       return;
     }
 
@@ -2965,6 +3201,11 @@ if (!room.collected && !room.absorbing) {
       return;
     }
 
+    if (jigsawActive) {
+      drawJigsawPuzzle();
+      return;
+    }
+
     if (puzzleActive) {
       drawShapesPuzzle();
       return;
@@ -2979,6 +3220,8 @@ if (!room.collected && !room.absorbing) {
       drawBackground(now);
     }
 
+    drawGrowthGlitch(now);
+
     if (
       currentRoom !== "center" ||
       backgroundFinished
@@ -2986,7 +3229,6 @@ if (!room.collected && !room.absorbing) {
       drawPlayer();
       drawAbsorption(now);
     }
-    drawGrowthGlitch(now);
   }
 
   // Frame-by-frame pixel-art distortion, inspired by drawn menu glitches.
@@ -3029,6 +3271,11 @@ if (!room.collected && !room.absorbing) {
 
   // GAME LOOP
   function animate(now) {
+    if (victoryAt !== null && now >= victoryAt) {
+      victoryAt = null;
+      winGame();
+    }
+
     if (finalRevealAt && !finalNodeRevealed && now >= finalRevealAt) {
       finalNodeRevealed = true;
       finalGlitchStart = now;
@@ -3057,6 +3304,9 @@ if (!room.collected && !room.absorbing) {
     if (gameStarted) return;
 
     gameStarted = true;
+    groundHatchOpened = false;
+    ceilingHatchOpened = false;
+    victoryAt = null;
 
     canvas.width = WIDTH;
     canvas.height = HEIGHT;
@@ -3140,6 +3390,11 @@ if (!room.collected && !room.absorbing) {
     puzzleShapes = [];
     draggedShape = null;
     dragPointer = null;
+    jigsawActive = false;
+    jigsawPieces = [];
+    draggedJigsawPiece = null;
+    jigsawPointer = null;
+    jigsawSolvedAt = null;
 
     canvas.style.cursor = "pointer";
 
@@ -3208,6 +3463,11 @@ if ((event.code === "KeyT" || event.code === "KeyY") && gameStarted && !gameWon)
 
   // Skip both puzzles
   puzzleActive = false;
+  jigsawActive = false;
+  jigsawPieces = [];
+  draggedJigsawPiece = null;
+  jigsawPointer = null;
+  jigsawSolvedAt = null;
   simonActive = false;
   simonUI.hidden = true;
 
@@ -3253,7 +3513,7 @@ if ((event.code === "KeyT" || event.code === "KeyY") && gameStarted && !gameWon)
 
   if (event.code === "KeyY" && totalNodes < 6) {
     for (const [name, room] of Object.entries(rooms)) {
-      room.collected = name !== "leftUpper";
+      room.collected = name !== "leftLower";
       room.absorbing = false;
     }
     totalNodes = nodesCollected = 5;
@@ -3262,7 +3522,7 @@ if ((event.code === "KeyT" || event.code === "KeyY") && gameStarted && !gameWon)
     alarmStartedAt = null;
     exploreAfterAlarm = false;
     alarmOverlay.style.opacity = "0";
-    Object.assign(rooms.leftUpper, { nodeX: 205, nodeY: HEIGHT - 16, nodeVelocityY: undefined, nodeRunDirection: 1, collected: false, absorbing: false });
+    Object.assign(rooms.leftLower, { nodeX: 205, nodeY: HEIGHT - 16, nodeVelocityY: undefined, nodeRunDirection: 1, collected: false, absorbing: false });
     secondGrowthPending = false;
     secondGrowthFlashQueued = false;
     secondGrowthFlashUntil = 0;
@@ -3270,7 +3530,7 @@ if ((event.code === "KeyT" || event.code === "KeyY") && gameStarted && !gameWon)
     sprintUnlocked = true;
     sprintTutorialPending = false;
     postTutorialNodeHintRoom = null;
-    changeRoom("leftUpper");
+    changeRoom("leftLower");
     playerX = 16;
     playerY = 77;
     nodeCount.textContent = "5";
@@ -3333,11 +3593,31 @@ if ((event.code === "KeyT" || event.code === "KeyY") && gameStarted && !gameWon)
       return;
     }
 
-    if (puzzleActive) return;
+    if (puzzleActive || jigsawActive) {
+      event.preventDefault();
+      return;
+    }
 
     if (currentRoom === "rightLower" && event.code === "Space") {
       event.preventDefault();
       if (!event.repeat) pullLever(performance.now());
+      return;
+    }
+
+    if (currentRoom === "center" && totalNodes >= 7 && event.code === "Space") {
+      event.preventDefault();
+      if (!event.repeat && !ceilingHatchOpened) {
+        ceilingHatchOpened = true;
+        keys.delete("Space");
+        victoryAt = performance.now() + 500;
+      }
+      return;
+    }
+
+    if (currentRoom === "center" && totalNodes >= 6 && event.code === "Space") {
+      event.preventDefault();
+      if (!event.repeat) groundHatchOpened = true;
+      keys.delete("Space");
       return;
     }
 
