@@ -60,6 +60,22 @@
     victoryModal.style.display = "flex";
   }
 
+  function showGameOver() {
+    gameWon = true;
+    keys.clear();
+    dialogueBox.classList.add("hidden");
+    victoryModal.setAttribute("aria-label", "Game over");
+    victoryModal.innerHTML = `
+      <div style="width:85%;padding:5%;background:#101625;border:3px solid #76b8dc;box-shadow:4px 4px 0 #080b12;line-height:1.8">
+        <h2 style="font-size:clamp(10px,2.5vw,32px)">GAME OVER</h2>
+        <p style="font-size:clamp(8px,1.5vw,20px)">One node remains...</p>
+        <p style="font-size:clamp(7px,1vw,14px)">6/6 NODES COLLECTED</p>
+      </div>
+    `;
+    victoryModal.hidden = false;
+    victoryModal.style.display = "flex";
+  }
+
   const WIDTH = 256;
   const HEIGHT = 128;
 
@@ -3280,6 +3296,14 @@ if (!room.collected && !room.absorbing) {
       finalNodeRevealed = true;
       finalGlitchStart = now;
       finalGlitchUntil = now + 2000;
+    }
+    if (
+      !gameWon &&
+      finalNodeRevealed &&
+      totalNodes === 6 &&
+      now >= finalGlitchUntil + 4000
+    ) {
+      showGameOver();
     }
     if (!gameStarted) return;
 
