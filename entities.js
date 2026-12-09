@@ -104,6 +104,7 @@
   const BG_HOLD = 26;
   const BG_DURATION = 60;
   const BASEMENT_ENDING_DURATION = 3000;
+  const ESCAPE_MESSAGE_DURATION = 3000;
 
   // PLAYER SPRITES
   const SPRITE_SIZE = 64;
@@ -1040,8 +1041,10 @@ const movingNodeSheet = loadImage(
   let groundHatchOpened = false;
   let ceilingHatchOpened = false;
   let basementActive = false;
+  let basementKillCompleted = false;
   let basementEndingFrame = 0;
   let basementEndingUntil = 0;
+  let escapeMessageUntil = 0;
   let victoryAt = null;
 
   let playerX = 96;
@@ -1707,6 +1710,11 @@ const movingNodeSheet = loadImage(
     }
 
     if (totalNodes >= 7) {
+      if (now >= escapeMessageUntil) {
+        dialogueBox.classList.add("hidden");
+        return;
+      }
+
       dialogueBox.style.cssText = normalDialogueStyle;
       dialogueBox.style.background = "#080000";
       dialogueBox.style.borderColor = "#e32636";
@@ -3370,6 +3378,8 @@ if (!room.collected && !room.absorbing) {
         nodesCollected = 7;
         finalNodeRevealed = true;
         finalRevealAt = 0;
+        basementKillCompleted = true;
+        escapeMessageUntil = now + ESCAPE_MESSAGE_DURATION;
         basementActive = false;
         basementEndingFrame = 0;
       } else {
@@ -3406,8 +3416,10 @@ if (!room.collected && !room.absorbing) {
     groundHatchOpened = false;
     ceilingHatchOpened = false;
     basementActive = false;
+    basementKillCompleted = false;
     basementEndingFrame = 0;
     basementEndingUntil = 0;
+    escapeMessageUntil = 0;
     basementChoice.classList.add("hidden");
     victoryAt = null;
 
@@ -3728,7 +3740,10 @@ if ((event.code === "KeyT" || event.code === "KeyY") && gameStarted && !gameWon)
         ceilingHatchOpened = true;
         keys.delete("Space");
         victoryAt = performance.now() + 500;
-      } else if (playerNearHatch(32, HEIGHT - 45)) {
+      } else if (
+        !basementKillCompleted &&
+        playerNearHatch(32, HEIGHT - 45)
+      ) {
         groundHatchOpened = true;
         basementActive = true;
         basementEndingFrame = 0;
