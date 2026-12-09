@@ -17,6 +17,7 @@
   const simonInstruction = document.getElementById("simon-instruction");
   const simonProgress = document.getElementById("simon-progress");
   const simonButtons = simonUI.querySelectorAll(".simon-key");
+  const basementChoice = document.getElementById("basement-choice");
 
   // VICTORY MODAL
   const victoryModal = document.createElement("div");
@@ -35,9 +36,28 @@
       <p style="font-size:clamp(7px,1vw,14px)">7/7 NODES COLLECTED</p>
     </div>
   `;
+  const completedModalContent = victoryModal.innerHTML;
 
   document.getElementById("game-container").appendChild(victoryModal);
   nodeCount.nextSibling.textContent = "/2";
+
+  victoryModal.addEventListener("click", event => {
+    if (
+      !(event.target instanceof Element) ||
+      !event.target.closest(".game-over-return")
+    ) {
+      return;
+    }
+
+    gameStarted = false;
+    basementActive = false;
+    basementEndingUntil = 0;
+    basementChoice.classList.add("hidden");
+    victoryModal.hidden = true;
+    victoryModal.style.display = "none";
+    gameUI.classList.add("hidden");
+    canvas.dispatchEvent(new CustomEvent("hive:return-to-title"));
+  });
 
   const normalCounterStyle = nodeCounter.style.cssText;
   const normalCountStyle = nodeCount.style.cssText;
@@ -63,13 +83,12 @@
   function showGameOver() {
     gameWon = true;
     keys.clear();
-    dialogueBox.classList.add("hidden");
+    basementChoice.classList.add("hidden");
     victoryModal.setAttribute("aria-label", "Game over");
     victoryModal.innerHTML = `
       <div style="width:85%;padding:5%;background:#101625;border:3px solid #76b8dc;box-shadow:4px 4px 0 #080b12;line-height:1.8">
         <h2 style="font-size:clamp(10px,2.5vw,32px)">GAME OVER</h2>
-        <p style="font-size:clamp(8px,1.5vw,20px)">One node remains...</p>
-        <p style="font-size:clamp(7px,1vw,14px)">6/6 NODES COLLECTED</p>
+        <button type="button" class="game-over-return">YOU DIED</button>
       </div>
     `;
     victoryModal.hidden = false;
@@ -84,6 +103,7 @@
   const BG_FRAMES = 87;
   const BG_HOLD = 26;
   const BG_DURATION = 60;
+  const BASEMENT_ENDING_DURATION = 3000;
 
   // PLAYER SPRITES
   const SPRITE_SIZE = 64;
@@ -403,6 +423,14 @@
 
   const background = loadImage(
     "images/Background.png"
+  );
+
+  const redBackground = loadImage(
+    "images/Red Background.png"
+  );
+
+  const basementBackground = loadImage(
+    "images/Basement.png"
   );
 
   const playerSheet = loadImage(
@@ -773,14 +801,7 @@ const movingNodeSheet = loadImage(
 
   // DRAW TARGET PUZZLE
   function drawTargetPuzzle(now) {
-    if (useRedRoomArtwork(now) && currentRoom === "center") {
-      ctx.save();
-      ctx.filter = "grayscale(1) sepia(1) saturate(7) hue-rotate(315deg)";
-      drawBackground(now);
-      ctx.restore();
-    } else {
-      drawBackground(now);
-    }
+    drawBackground(now);
 
     ctx.save();
 
@@ -1018,6 +1039,9 @@ const movingNodeSheet = loadImage(
   let currentRoom = "center";
   let groundHatchOpened = false;
   let ceilingHatchOpened = false;
+  let basementActive = false;
+  let basementEndingFrame = 0;
+  let basementEndingUntil = 0;
   let victoryAt = null;
 
   let playerX = 96;
@@ -1633,6 +1657,15 @@ const movingNodeSheet = loadImage(
     return SPRITE_SIZE;
   }
 
+  function playerNearHatch(x, y) {
+    const centerX = playerX + playerSize() / 2;
+    const centerY = playerY + playerSize() / 2;
+    return (
+      Math.abs(centerX - (x + 32)) <= 32 &&
+      Math.abs(centerY - (y + 32)) <= 48
+    );
+  }
+
   // CHECK WHETHER PLAYER HAS TRANSFORMED
   function isBigger() {
     return level > 1 || (nodesCollected >= 2 && storyPhase !== "awaitGrowth");
@@ -2125,17 +2158,25 @@ ctx.drawImage(
         backgroundFrame / BG_COLUMNS
       );
 
-      ctx.drawImage(
-        background,
-        col * WIDTH,
-        row * HEIGHT,
-        WIDTH,
-        HEIGHT,
-        0,
-        0,
-        WIDTH,
-        HEIGHT
-      );
+      if (
+        useRedRoomArtwork(now) &&
+        redBackground.complete &&
+        redBackground.naturalWidth
+      ) {
+        ctx.drawImage(redBackground, 0, 0, WIDTH, HEIGHT);
+      } else {
+        ctx.drawImage(
+          background,
+          col * WIDTH,
+          row * HEIGHT,
+          WIDTH,
+          HEIGHT,
+          0,
+          0,
+          WIDTH,
+          HEIGHT
+        );
+      }
 
       // Draw the ceiling and ground hatches.
       if (hatchSheet.complete && hatchSheet.naturalWidth) {
@@ -3203,6 +3244,26 @@ if (!room.collected && !room.absorbing) {
 
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
 
+    if (basementActive) {
+      if (
+        basementBackground.complete &&
+        basementBackground.naturalWidth
+      ) {
+        ctx.drawImage(
+          basementBackground,
+          basementEndingFrame * WIDTH,
+          0,
+          WIDTH,
+          HEIGHT,
+          0,
+          0,
+          WIDTH,
+          HEIGHT
+        );
+      }
+      return;
+    }
+
     if (rhythmActive) {
       return;
     }
@@ -3227,14 +3288,7 @@ if (!room.collected && !room.absorbing) {
       return;
     }
 
-    if (useRedRoomArtwork(now) && currentRoom === "center") {
-      ctx.save();
-      ctx.filter = "grayscale(1) sepia(1) saturate(7) hue-rotate(315deg)";
-      drawBackground(now);
-      ctx.restore();
-    } else {
-      drawBackground(now);
-    }
+    drawBackground(now);
 
     drawGrowthGlitch(now);
 
@@ -3285,6 +3339,17 @@ if (!room.collected && !room.absorbing) {
     ctx.restore();
   }
 
+  for (const button of basementChoice.querySelectorAll("button")) {
+    button.addEventListener("click", () => {
+      if (!basementActive || basementEndingUntil) return;
+
+      basementEndingFrame = button.dataset.choice === "kill" ? 2 : 1;
+      basementEndingUntil =
+        performance.now() + BASEMENT_ENDING_DURATION;
+      basementChoice.classList.add("hidden");
+    });
+  }
+
   // GAME LOOP
   function animate(now) {
     if (victoryAt !== null && now >= victoryAt) {
@@ -3297,15 +3362,25 @@ if (!room.collected && !room.absorbing) {
       finalGlitchStart = now;
       finalGlitchUntil = now + 2000;
     }
-    if (
-      !gameWon &&
-      finalNodeRevealed &&
-      totalNodes === 6 &&
-      now >= finalGlitchUntil + 4000
-    ) {
-      showGameOver();
-    }
     if (!gameStarted) return;
+    if (basementActive && basementEndingUntil && now >= basementEndingUntil) {
+      basementEndingUntil = 0;
+      if (basementEndingFrame === 2) {
+        totalNodes = 7;
+        nodesCollected = 7;
+        finalNodeRevealed = true;
+        finalRevealAt = 0;
+        basementActive = false;
+        basementEndingFrame = 0;
+      } else {
+        showGameOver();
+      }
+    }
+    if (basementActive) {
+      draw(now);
+      requestAnimationFrame(animate);
+      return;
+    }
 
     const delta = Math.min(
       (now - lastTime) / 1000,
@@ -3330,6 +3405,10 @@ if (!room.collected && !room.absorbing) {
     gameStarted = true;
     groundHatchOpened = false;
     ceilingHatchOpened = false;
+    basementActive = false;
+    basementEndingFrame = 0;
+    basementEndingUntil = 0;
+    basementChoice.classList.add("hidden");
     victoryAt = null;
 
     canvas.width = WIDTH;
@@ -3361,6 +3440,8 @@ if (!room.collected && !room.absorbing) {
     postTutorialNodeHintRoom = null;
     gameWon = false;
 
+    victoryModal.setAttribute("aria-label", "Game completed");
+    victoryModal.innerHTML = completedModalContent;
     victoryModal.hidden = true;
     victoryModal.style.display = "none";
 
@@ -3570,6 +3651,7 @@ if ((event.code === "KeyT" || event.code === "KeyY") && gameStarted && !gameWon)
     if (
       !gameStarted ||
       gameWon ||
+      basementActive ||
       nextLevelAt !== null
     ) {
       return;
@@ -3628,19 +3710,34 @@ if ((event.code === "KeyT" || event.code === "KeyY") && gameStarted && !gameWon)
       return;
     }
 
-    if (currentRoom === "center" && totalNodes >= 7 && event.code === "Space") {
+    if (
+      currentRoom === "center" &&
+      totalNodes >= 6 &&
+      event.code === "Space"
+    ) {
       event.preventDefault();
-      if (!event.repeat && !ceilingHatchOpened) {
+
+      if (event.repeat) return;
+
+      const hatchX = (WIDTH - 64) / 2;
+      if (
+        totalNodes >= 7 &&
+        !ceilingHatchOpened &&
+        playerNearHatch(hatchX, -29)
+      ) {
         ceilingHatchOpened = true;
         keys.delete("Space");
         victoryAt = performance.now() + 500;
+      } else if (playerNearHatch(32, HEIGHT - 45)) {
+        groundHatchOpened = true;
+        basementActive = true;
+        basementEndingFrame = 0;
+        basementEndingUntil = 0;
+        basementChoice.classList.remove("hidden");
+        keys.clear();
+        nodeCounter.classList.add("hidden");
+        dialogueBox.classList.add("hidden");
       }
-      return;
-    }
-
-    if (currentRoom === "center" && totalNodes >= 6 && event.code === "Space") {
-      event.preventDefault();
-      if (!event.repeat) groundHatchOpened = true;
       keys.delete("Space");
       return;
     }

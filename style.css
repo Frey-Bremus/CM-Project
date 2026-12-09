@@ -264,3 +264,73 @@ body {
 #lever-labels {
     display: none !important;
 }
+
+#basement-choice {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(8, 11, 18, 0.72);
+    font-family: "Press Start 2P", monospace;
+}
+
+.basement-choice-panel {
+    width: 82%;
+    padding: 4%;
+    background: #101625;
+    border: 2px solid #76b8dc;
+    box-shadow: 3px 3px 0 #080b12;
+    color: #bde8ff;
+    text-align: center;
+}
+
+.basement-choice-panel p {
+    margin: 0 0 6%;
+    font-size: clamp(7px, 1.4vw, 16px);
+    line-height: 1.5;
+}
+
+.basement-choice-buttons {
+    display: flex;
+    justify-content: center;
+    gap: 8%;
+}
+
+.basement-choice-buttons button {
+    padding: 0.8em;
+    background: #1b2c46;
+    border: 2px solid #76b8dc;
+    box-shadow: 2px 2px 0 #080b12;
+    color: #bde8ff;
+    font-family: inherit;
+    font-size: clamp(6px, 1vw, 12px);
+    cursor: pointer;
+}
+
+.basement-choice-buttons button:hover,
+.basement-choice-buttons button:focus-visible {
+    background: #76b8dc;
+    color: #101625;
+    outline: none;
+}
+
+.game-over-return {
+    margin-top: 1em;
+    padding: 0.8em;
+    background: #1b2c46;
+    border: 2px solid #76b8dc;
+    box-shadow: 2px 2px 0 #080b12;
+    color: #bde8ff;
+    font-family: "Press Start 2P", monospace;
+    font-size: clamp(7px, 1.2vw, 14px);
+    cursor: pointer;
+}
+
+.game-over-return:hover,
+.game-over-return:focus-visible {
+    background: #76b8dc;
+    color: #101625;
+    outline: none;
+}

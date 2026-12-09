@@ -64,10 +64,15 @@
     }
   }
 
+  canvas.addEventListener("hive:return-to-title", () => {
+    setScreen("title");
+  });
+
   setScreen("title");
 
 function draw(now) {
   if (screen === "game") {
+    requestAnimationFrame(draw);
     return;
   }
 
