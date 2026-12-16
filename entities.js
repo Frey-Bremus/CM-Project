@@ -7,10 +7,15 @@
   const gameUI = document.getElementById("game-ui");
   const dialogueBox = document.getElementById("dialogue-box");
   const dialogueText = document.getElementById("dialogue-text");
+  const skipDialogueButton = document.getElementById("skip-dialogue");
   const nodeCount = document.getElementById("node-count");
   const nodeCounter = document.getElementById("node-counter");
   // Remove the old numbered HTML squares if present.
   document.getElementById("lever-labels")?.remove();
+  skipDialogueButton.addEventListener("click", event => {
+    event.stopPropagation();
+    skipStoryDialogue();
+  });
 
   // SIMON SAYS HTML INTERFACE
   const simonUI = document.getElementById("simon-puzzle");
@@ -49,6 +54,12 @@
       return;
     }
 
+    endingGunshotAudio?.pause();
+    if (endingGunshotAudio) endingGunshotAudio.currentTime = 0;
+    endingShotPending = false;
+    endingShotAt = 0;
+    basementFadeOverlay.style.background = "#000";
+    basementFadeOverlay.style.opacity = "0";
     gameStarted = false;
     basementActive = false;
     basementEndingUntil = 0;
@@ -105,8 +116,11 @@
   const BG_DURATION = 60;
   const BASEMENT_ENDING_DURATION = 500;
   const BASEMENT_FADE_DURATION = 700;
-  const ENDING_FLASH_DURATION = 450;
+  const ENDING_FLASH_DURATION = 110;
   const ENDING_FLASH_INTERVAL = 55;
+  const ENDING_FADE_DURATION = 700;
+  const SPARE_GUNSHOT_AUDIO_START_TIME = 0; // Seconds into the cropped clip when E is pressed.
+  const SPARE_GUNSHOT_TRANSITION_DELAY = 0; // Seconds after E; matches the cropped shot.
   const ESCAPE_MESSAGE_DURATION = 3000;
 
   // PLAYER SPRITES
@@ -593,99 +607,6 @@ const movingNodeSheet = loadImage(
     } catch (_) { /* Audio is optional. */ }
   }
 
-  function playGunshotSound() {
-    const Audio = window.AudioContext || window.webkitAudioContext;
-    if (!Audio) {
-      console.error("Web Audio is unavailable; the gunshot effect could not play.");
-      return;
-    }
-
-    rhythmAudio ||= new Audio();
-    if (rhythmAudio.state === "suspended") {
-      rhythmAudio.resume().catch(error => {
-        console.error("Could not resume audio for the gunshot effect.", error);
-      });
-    }
-
-    const context = rhythmAudio;
-    const startAt = context.currentTime + 0.12;
-    const duration = 0.2;
-    const buffer = context.createBuffer(
-      1,
-      Math.floor(context.sampleRate * duration),
-      context.sampleRate
-    );
-    const samples = buffer.getChannelData(0);
-    for (let i = 0; i < samples.length; i++) {
-      samples[i] = (Math.random() * 2 - 1) * (1 - i / samples.length);
-    }
-
-    const noise = context.createBufferSource();
-    noise.buffer = buffer;
-    const filter = context.createBiquadFilter();
-    filter.type = "lowpass";
-    filter.frequency.setValueAtTime(2800, startAt);
-    const noiseGain = context.createGain();
-    noiseGain.gain.setValueAtTime(0.55, startAt);
-    noiseGain.gain.exponentialRampToValueAtTime(0.001, startAt + duration);
-    noise.connect(filter).connect(noiseGain).connect(context.destination);
-    noise.start(startAt);
-    noise.stop(startAt + duration);
-
-    const impact = context.createOscillator();
-    impact.type = "sine";
-    impact.frequency.setValueAtTime(110, startAt);
-    impact.frequency.exponentialRampToValueAtTime(38, startAt + 0.14);
-    const impactGain = context.createGain();
-    impactGain.gain.setValueAtTime(0.4, startAt);
-    impactGain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.16);
-    impact.connect(impactGain).connect(context.destination);
-    impact.start(startAt);
-    impact.stop(startAt + 0.17);
-  }
-
-  function playEndingRumble() {
-    const Audio = window.AudioContext || window.webkitAudioContext;
-    if (!Audio) {
-      console.error("Web Audio is unavailable; the ending rumble could not play.");
-      return;
-    }
-
-    rhythmAudio ||= new Audio();
-    if (rhythmAudio.state === "suspended") {
-      rhythmAudio.resume().catch(error => {
-        console.error("Could not resume audio for the ending rumble.", error);
-      });
-    }
-
-    const context = rhythmAudio;
-    const startAt = context.currentTime + 0.02;
-    const duration = 0.9;
-    const buffer = context.createBuffer(
-      1,
-      Math.floor(context.sampleRate * duration),
-      context.sampleRate
-    );
-    const samples = buffer.getChannelData(0);
-    for (let i = 0; i < samples.length; i++) {
-      const fadeIn = Math.min(1, i / (context.sampleRate * 0.06));
-      samples[i] = (Math.random() * 2 - 1) * fadeIn * (1 - i / samples.length);
-    }
-
-    const noise = context.createBufferSource();
-    noise.buffer = buffer;
-    const filter = context.createBiquadFilter();
-    filter.type = "lowpass";
-    filter.frequency.setValueAtTime(220, startAt);
-    filter.frequency.exponentialRampToValueAtTime(80, startAt + duration);
-    const gain = context.createGain();
-    gain.gain.setValueAtTime(0.25, startAt);
-    gain.gain.exponentialRampToValueAtTime(0.001, startAt + duration);
-    noise.connect(filter).connect(gain).connect(context.destination);
-    noise.start(startAt);
-    noise.stop(startAt + duration);
-  }
-
   function handleRhythmClick(lane) {
     if (!rhythmActive || rhythmWaiting || rhythmResult) return;
     rhythmFlashLane = lane;
@@ -1143,6 +1064,10 @@ const movingNodeSheet = loadImage(
   let basementEndingUntil = 0;
   let endingFlashStartedAt = 0;
   let endingFlashUntil = 0;
+  let endingShotPending = false;
+  let endingShotAt = 0;
+  const endingGunshotAudio = new Audio("audio/spare-gunshot.wav");
+  endingGunshotAudio.preload = "auto";
   let escapeMessageUntil = 0;
   let victoryAt = null;
 
@@ -1243,6 +1168,16 @@ const movingNodeSheet = loadImage(
       storyNext = null;
       if (next) next();
     }
+  }
+
+  function skipStoryDialogue() {
+    if (!storyLines.length) return;
+    storyLines = [];
+    storyLineRevealed = false;
+    const next = storyNext;
+    storyNext = null;
+    skipDialogueButton.hidden = true;
+    if (next) next();
   }
 
   let tutorialStep = 0;
@@ -1832,6 +1767,7 @@ const movingNodeSheet = loadImage(
   }
 
   function renderStoryDialogue(now) {
+    skipDialogueButton.hidden = false;
     const line = storyLines[0];
     const isNarration = line.startsWith("*") && line.endsWith("*");
     const isAllyResponse = line.startsWith("Ally:");
@@ -1879,6 +1815,7 @@ const movingNodeSheet = loadImage(
   // UPDATE HTML INTERFACE
   function updateUI(now) {
     if (gameWon) return;
+    skipDialogueButton.hidden = true;
 
     if (basementDialogueActive) {
       nodeCounter.classList.add("hidden");
@@ -1918,7 +1855,10 @@ const movingNodeSheet = loadImage(
       playerNearHatch(32, HEIGHT - 45)
     ) {
       dialogueBox.style.cssText = normalDialogueStyle;
-      dialogueText.style.color = "";
+      dialogueBox.style.background = "#080000";
+      dialogueBox.style.borderColor = "#e32636";
+      dialogueBox.style.color = "#ff3030";
+      dialogueText.style.color = "#ff3030";
       dialogueText.textContent = "Press SPACE to go underground.";
       dialogueBox.classList.remove("hidden");
       return;
@@ -1995,7 +1935,7 @@ const movingNodeSheet = loadImage(
       dialogueBox.style.borderColor = "#e32636";
       dialogueBox.style.color = "#ff3030";
       dialogueText.style.color = "#ff3030";
-      dialogueText.textContent = "GO TO THE BASEMENT";
+      dialogueText.textContent = "GO TO THE BASEMENT IN THE STARTING ROOM";
       dialogueBox.classList.remove("hidden");
       return;
     }
@@ -3663,7 +3603,6 @@ if (!room.collected && !room.absorbing) {
         phase: "out",
         startedAt: performance.now()
       };
-      playEndingRumble();
     });
   }
 
@@ -3708,15 +3647,23 @@ if (!room.collected && !room.absorbing) {
     }
   }
 
-  function startGunshotFlash() {
+  function startGunshotSound() {
     basementDialogueActive = false;
     dialogueBox.classList.add("hidden");
     dialogueBox.classList.remove("end-scene");
-    endingFlashStartedAt = performance.now();
-    endingFlashUntil = endingFlashStartedAt + ENDING_FLASH_DURATION;
+    endingGunshotAudio.currentTime = SPARE_GUNSHOT_AUDIO_START_TIME;
+    endingShotPending = true;
+    endingShotAt = performance.now() + SPARE_GUNSHOT_TRANSITION_DELAY * 1000;
+    endingGunshotAudio.play().catch(error => {
+      console.error("Could not play the spare-ending gunshot sound.", error);
+    });
+  }
+
+  function startGunshotFlash(now) {
+    endingFlashStartedAt = now;
+    endingFlashUntil = endingFlashStartedAt + ENDING_FLASH_DURATION + ENDING_FADE_DURATION;
     basementFadeOverlay.style.background = "#fff";
     basementFadeOverlay.style.opacity = "1";
-    playGunshotSound();
   }
 
   function updateGunshotFlash(now) {
@@ -3725,14 +3672,23 @@ if (!room.collected && !room.absorbing) {
       endingFlashStartedAt = 0;
       endingFlashUntil = 0;
       basementFadeOverlay.style.background = "#000";
-      basementFadeOverlay.style.opacity = "0";
+      basementFadeOverlay.style.opacity = "1";
       showGameOver();
       return;
     }
 
-    const flash = Math.floor((now - endingFlashStartedAt) / ENDING_FLASH_INTERVAL);
-    basementFadeOverlay.style.background = flash % 2 === 0 ? "#fff" : "#000";
-    basementFadeOverlay.style.opacity = "1";
+    const elapsed = now - endingFlashStartedAt;
+    if (elapsed < ENDING_FLASH_DURATION) {
+      const flash = Math.floor(elapsed / ENDING_FLASH_INTERVAL);
+      basementFadeOverlay.style.background = flash % 2 === 0 ? "#fff" : "#000";
+      basementFadeOverlay.style.opacity = "1";
+      return;
+    }
+
+    basementFadeOverlay.style.background = "#000";
+    basementFadeOverlay.style.opacity = String(
+      Math.min(1, (elapsed - ENDING_FLASH_DURATION) / ENDING_FADE_DURATION)
+    );
   }
 
   // GAME LOOP
@@ -3757,6 +3713,10 @@ if (!room.collected && !room.absorbing) {
         return;
       }
     }
+    if (endingShotPending && now >= endingShotAt) {
+      endingShotPending = false;
+      startGunshotFlash(now);
+    }
     updateGunshotFlash(now);
     if (basementActive && basementEndingUntil && now >= basementEndingUntil) {
       basementEndingUntil = 0;
@@ -3773,7 +3733,7 @@ if (!room.collected && !room.absorbing) {
           "Victor: Farewell… my creation. The most human thing you’ve ever done was choose to spare me.",
           "Ally: Bravery detected."
         ], () => {
-          startGunshotFlash();
+          startGunshotSound();
         });
       }
     }
@@ -3811,6 +3771,10 @@ if (!room.collected && !room.absorbing) {
     basementTransition = null;
     endingFlashStartedAt = 0;
     endingFlashUntil = 0;
+    endingShotPending = false;
+    endingShotAt = 0;
+    endingGunshotAudio.pause();
+    endingGunshotAudio.currentTime = 0;
     basementFadeOverlay.style.background = "#000";
     basementFadeOverlay.style.opacity = "0";
     basementDialogueActive = false;
@@ -3964,6 +3928,10 @@ if (!room.collected && !room.absorbing) {
     basementTransition = null;
     endingFlashStartedAt = 0;
     endingFlashUntil = 0;
+    endingShotPending = false;
+    endingShotAt = 0;
+    endingGunshotAudio.pause();
+    endingGunshotAudio.currentTime = 0;
     basementFadeOverlay.style.background = "#000";
     basementFadeOverlay.style.opacity = "0";
     basementDialogueActive = false;
@@ -4210,7 +4178,13 @@ if ((event.code === "KeyT" || event.code === "KeyY") && gameStarted && !gameWon)
     if (basementActive) {
       if (basementDialogueActive && event.code === "KeyE") {
         event.preventDefault();
-        if (!event.repeat) advanceStory();
+        if (!event.repeat) {
+          if (storyLines.length === 1 && storyLines[0] === "Ally: Bravery detected.") {
+            skipStoryDialogue();
+          } else {
+            advanceStory();
+          }
+        }
       }
       return;
     }

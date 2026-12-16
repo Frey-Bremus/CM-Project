@@ -101,6 +101,34 @@ body {
     width: 100%;
 }
 
+#skip-dialogue {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 4px);
+    padding: 6px 8px;
+    background: #101625;
+    border: 2px solid #76b8dc;
+    color: #bde8ff;
+    font-family: inherit;
+    font-size: clamp(5px, 0.65vw, 9px);
+    line-height: 1.4;
+    pointer-events: auto;
+    cursor: pointer;
+}
+
+#skip-dialogue:hover,
+#skip-dialogue:focus-visible {
+    background: #76b8dc;
+    color: #101625;
+    outline: 2px solid white;
+}
+
+#dialogue-box.end-scene #skip-dialogue {
+    background: #080000;
+    border-color: #e32636;
+    color: #ff3030;
+}
+
 /* SIMON SAYS PUZZLE */
 
 #simon-puzzle {
