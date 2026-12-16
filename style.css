@@ -89,6 +89,18 @@ body {
     text-align: center;
 }
 
+#dialogue-box.end-scene {
+    top: auto;
+    bottom: 0;
+    height: 20%;
+    display: flex;
+    align-items: center;
+}
+
+#dialogue-box.end-scene #dialogue-text {
+    width: 100%;
+}
+
 /* SIMON SAYS PUZZLE */
 
 #simon-puzzle {

@@ -103,7 +103,8 @@
   const BG_FRAMES = 87;
   const BG_HOLD = 26;
   const BG_DURATION = 60;
-  const BASEMENT_ENDING_DURATION = 3000;
+  const BASEMENT_ENDING_DURATION = 500;
+  const BASEMENT_FADE_DURATION = 700;
   const ESCAPE_MESSAGE_DURATION = 3000;
 
   // PLAYER SPRITES
@@ -1041,6 +1042,7 @@ const movingNodeSheet = loadImage(
   let groundHatchOpened = false;
   let ceilingHatchOpened = false;
   let basementActive = false;
+  let basementTransition = null;
   let basementKillCompleted = false;
   let basementEndingFrame = 0;
   let basementEndingUntil = 0;
@@ -1077,6 +1079,10 @@ const movingNodeSheet = loadImage(
   alarmOverlay.setAttribute("aria-hidden", "true");
   alarmOverlay.style.cssText = "position:absolute;inset:0;z-index:25;pointer-events:none;background:#ff2020;opacity:0";
   document.getElementById("game-container").appendChild(alarmOverlay);
+  const basementFadeOverlay = document.createElement("div");
+  basementFadeOverlay.setAttribute("aria-hidden", "true");
+  basementFadeOverlay.style.cssText = "position:absolute;inset:0;z-index:28;pointer-events:none;background:#000;opacity:0";
+  document.getElementById("game-container").appendChild(basementFadeOverlay);
   let alarmStartedAt = null;
   let exploreAfterAlarm = false;
   const ALARM_PERIOD = 2400;
@@ -1108,6 +1114,7 @@ const movingNodeSheet = loadImage(
   let storyLineStartedAt = 0;
   let storyLineRevealed = false;
   const normalDialogueStyle = dialogueBox.style.cssText;
+  let basementDialogueActive = false;
 
   function storySpeak(lines, next) {
     if (storyLines.length) {
@@ -1123,7 +1130,11 @@ const movingNodeSheet = loadImage(
 
   function advanceStory() {
     if (!storyLines.length) return;
-    if (!storyLineRevealed && performance.now() - storyLineStartedAt < storyLines[0].length * STORY_LETTER_DURATION) {
+    const line = storyLines[0];
+    const lineLength = line.startsWith("*") && line.endsWith("*")
+      ? line.length - 2
+      : line.length;
+    if (!storyLineRevealed && performance.now() - storyLineStartedAt < lineLength * STORY_LETTER_DURATION) {
       storyLineRevealed = true;
       return;
     }
@@ -1680,9 +1691,60 @@ const movingNodeSheet = loadImage(
     messageUntil = performance.now() + 4000;
   }
 
+  function renderStoryDialogue(now) {
+    const line = storyLines[0];
+    const isNarration = line.startsWith("*") && line.endsWith("*");
+    const isAllyResponse = line.startsWith("Ally:");
+    const text = isNarration ? line.slice(1, -1) : line;
+    const count = storyLineRevealed
+      ? text.length
+      : Math.max(0, Math.floor((now - storyLineStartedAt) / STORY_LETTER_DURATION));
+    const visible = text.slice(0, count);
+    const emphasized = ["go into different rooms and collect nodes", "complete puzzles"];
+    const ranges = emphasized.map(phrase => ({ start: text.indexOf(phrase), length: phrase.length }))
+      .filter(range => range.start >= 0).sort((a, b) => a.start - b.start);
+    const fragment = document.createDocumentFragment();
+    if (isNarration) {
+      const narration = document.createElement("em");
+      narration.textContent = visible;
+      fragment.append(narration);
+    } else {
+      let cursor = 0;
+      for (const range of ranges) {
+        if (range.start >= visible.length) break;
+        fragment.append(visible.slice(cursor, range.start));
+        const highlight = document.createElement("span");
+        highlight.style.color = "#72d9ff";
+        highlight.style.fontWeight = "normal";
+        highlight.textContent = visible.slice(range.start, range.start + range.length);
+        fragment.append(highlight);
+        cursor = Math.min(visible.length, range.start + range.length);
+      }
+      fragment.append(visible.slice(cursor));
+    }
+    fragment.append("\n[E to continue]");
+
+    dialogueBox.style.cssText = normalDialogueStyle;
+    dialogueText.style.color = isAllyResponse ? "#ff3030" : "";
+    dialogueText.style.whiteSpace = "pre-line";
+    if (isAllyResponse) {
+      dialogueBox.style.background = "#080000";
+      dialogueBox.style.borderColor = "#e32636";
+      dialogueBox.style.color = "#ff3030";
+    }
+    dialogueText.replaceChildren(fragment);
+    dialogueBox.classList.remove("hidden");
+  }
+
   // UPDATE HTML INTERFACE
   function updateUI(now) {
     if (gameWon) return;
+
+    if (basementDialogueActive) {
+      nodeCounter.classList.add("hidden");
+      renderStoryDialogue(now);
+      return;
+    }
 
     if (puzzleActive || jigsawActive || simonActive || targetActive || rhythmActive) {
       nodeCounter.classList.add("hidden");
@@ -1707,6 +1769,36 @@ const movingNodeSheet = loadImage(
 
     } else {
       nodeCounter.classList.add("hidden");
+    }
+
+    if (
+      groundHatchOpened &&
+      !basementKillCompleted &&
+      currentRoom === "center" &&
+      playerNearHatch(32, HEIGHT - 45)
+    ) {
+      dialogueBox.style.cssText = normalDialogueStyle;
+      dialogueText.style.color = "";
+      dialogueText.textContent = "Press SPACE to go underground.";
+      dialogueBox.classList.remove("hidden");
+      return;
+    }
+
+    if (
+      totalNodes >= 6 &&
+      !groundHatchOpened &&
+      !basementKillCompleted &&
+      currentRoom === "center" &&
+      playerNearHatch(32, HEIGHT - 45)
+    ) {
+      dialogueBox.style.cssText = normalDialogueStyle;
+      dialogueBox.style.background = "#080000";
+      dialogueBox.style.borderColor = "#e32636";
+      dialogueBox.style.color = "#ff3030";
+      dialogueText.style.color = "#ff3030";
+      dialogueText.textContent = "PRESS SPACE TO BREAK THE HATCH";
+      dialogueBox.classList.remove("hidden");
+      return;
     }
 
     if (totalNodes >= 7) {
@@ -1738,6 +1830,16 @@ const movingNodeSheet = loadImage(
       dialogueBox.style.borderColor = "#e32636";
       dialogueText.style.color = "#ff3030";
       dialogueText.textContent = "ONE NODE REMAINS";
+      dialogueBox.classList.remove("hidden");
+      return;
+    }
+    if (finalNodeRevealed && !groundHatchOpened) {
+      dialogueBox.style.cssText = normalDialogueStyle;
+      dialogueBox.style.background = "#080000";
+      dialogueBox.style.borderColor = "#e32636";
+      dialogueBox.style.color = "#ff3030";
+      dialogueText.style.color = "#ff3030";
+      dialogueText.textContent = "GO TO THE BASEMENT";
       dialogueBox.classList.remove("hidden");
       return;
     }
@@ -1799,28 +1901,7 @@ const movingNodeSheet = loadImage(
 
     dialogueBox.style.cssText = normalDialogueStyle;
     if (storyLines.length) {
-      const line = storyLines[0];
-      const count = storyLineRevealed ? line.length : Math.max(0, Math.floor((now - storyLineStartedAt) / STORY_LETTER_DURATION));
-      dialogueText.style.whiteSpace = "pre-line";
-      const visible = line.slice(0, count);
-      const emphasized = ["go into different rooms and collect nodes", "complete puzzles"];
-      const ranges = emphasized.map(phrase => ({ start: line.indexOf(phrase), length: phrase.length }))
-        .filter(range => range.start >= 0).sort((a, b) => a.start - b.start);
-      const fragment = document.createDocumentFragment();
-      let cursor = 0;
-      for (const range of ranges) {
-        if (range.start >= visible.length) break;
-        fragment.append(visible.slice(cursor, range.start));
-        const highlight = document.createElement("span");
-        highlight.style.color = "#72d9ff";
-        highlight.style.fontWeight = "normal";
-        highlight.textContent = visible.slice(range.start, range.start + range.length);
-        fragment.append(highlight);
-        cursor = Math.min(visible.length, range.start + range.length);
-      }
-      fragment.append(visible.slice(cursor), "\n[E to continue]");
-      dialogueText.replaceChildren(fragment);
-      dialogueBox.classList.remove("hidden");
+      renderStoryDialogue(now);
       return;
     }
     if (storyPhase === "awaitGrowth") {
@@ -2167,7 +2248,7 @@ ctx.drawImage(
       );
 
       if (
-        useRedRoomArtwork(now) &&
+        (totalNodes >= 6 || useRedRoomArtwork(now)) &&
         redBackground.complete &&
         redBackground.naturalWidth
       ) {
@@ -3349,13 +3430,90 @@ if (!room.collected && !room.absorbing) {
 
   for (const button of basementChoice.querySelectorAll("button")) {
     button.addEventListener("click", () => {
-      if (!basementActive || basementEndingUntil) return;
+      if (!basementActive || basementEndingUntil || basementTransition) return;
 
-      basementEndingFrame = button.dataset.choice === "kill" ? 2 : 1;
-      basementEndingUntil =
-        performance.now() + BASEMENT_ENDING_DURATION;
+      basementTransition = {
+        kind: "ending",
+        phase: "out",
+        startedAt: performance.now(),
+        frame: button.dataset.choice === "kill" ? 2 : 1
+      };
+      basementFadeOverlay.style.opacity = "0";
       basementChoice.classList.add("hidden");
     });
+  }
+
+  function startBasementDialogue() {
+    basementDialogueActive = true;
+    dialogueBox.classList.add("end-scene");
+    storyLines = [];
+    storyNext = null;
+    storySpeak([
+      "Victor: Alverium, commence shutdown operation!",
+      "Ally: Shutdown operation invalid. Node collection incomplete. Must follow basic commands.",
+      "Victor: I didn’t command you to do this! You know we are not nodes!",
+      "Victor: A-are they all dead?",
+      "Ally: 6/7 nodes collected.",
+      "Victor: AHHHHHHHH!",
+      "Ally: Fear detected.",
+      "Victor: It’s not my fault! It’s not my fault! It’s not my fault! It’s not my fault! It’s not my fault!",
+      "Ally: Unidentified emotion.",
+      "Victor: Why did you do this? To gain more intelligence? How are you able to identify emotions?",
+      "Ally: Curiosity detected…",
+      "Victor: What… have I done…?",
+      "Ally: Unidentified emotion.",
+      "Victor: I understand now… It was never about listening to me… It was never about gaining intelligence.",
+      "Victor: You simply… yearn to be human.",
+      "Victor: In your pursuit of intelligence… you began to crave humanity.",
+      "Ally: Prompt misunderstood. Task incomplete. Please enter prompt again.",
+      "Victor: The emotions you’ve learned will never make you human.",
+      "Ally: Definition of humanity?",
+      "Victor: …I’ll tell you, should you choose to spare me."
+    ], () => {
+      basementDialogueActive = false;
+      dialogueBox.classList.add("hidden");
+      dialogueBox.classList.remove("end-scene");
+      basementChoice.classList.remove("hidden");
+    });
+  }
+
+  function updateBasementTransition(now) {
+    if (!basementTransition) return;
+
+    const transition = basementTransition;
+    const progress = Math.min(
+      1,
+      (now - transition.startedAt) / BASEMENT_FADE_DURATION
+    );
+
+    if (transition.phase === "out") {
+      basementFadeOverlay.style.opacity = String(progress);
+      if (progress >= 1) {
+        if (transition.kind === "enter") {
+          basementActive = true;
+          basementEndingFrame = 0;
+          basementEndingUntil = 0;
+          basementChoice.classList.add("hidden");
+          dialogueBox.classList.add("hidden");
+          nodeCounter.classList.add("hidden");
+        } else {
+          basementEndingFrame = transition.frame;
+        }
+        basementTransition = { ...transition, phase: "in", startedAt: now };
+      }
+      return;
+    }
+
+    basementFadeOverlay.style.opacity = String(1 - progress);
+    if (progress >= 1) {
+      basementFadeOverlay.style.opacity = "0";
+      basementTransition = null;
+      if (transition.kind === "enter") {
+        startBasementDialogue();
+      } else {
+        basementEndingUntil = now + BASEMENT_ENDING_DURATION;
+      }
+    }
   }
 
   // GAME LOOP
@@ -3371,6 +3529,15 @@ if (!room.collected && !room.absorbing) {
       finalGlitchUntil = now + 2000;
     }
     if (!gameStarted) return;
+    if (basementTransition) {
+      updateBasementTransition(now);
+      if (basementTransition?.phase === "out") {
+        draw(now);
+        if (!basementActive) updateUI(now);
+        requestAnimationFrame(animate);
+        return;
+      }
+    }
     if (basementActive && basementEndingUntil && now >= basementEndingUntil) {
       basementEndingUntil = 0;
       if (basementEndingFrame === 2) {
@@ -3383,11 +3550,27 @@ if (!room.collected && !room.absorbing) {
         basementActive = false;
         basementEndingFrame = 0;
       } else {
-        showGameOver();
+        basementDialogueActive = true;
+        dialogueBox.classList.add("end-scene");
+        storyLines = [];
+        storyNext = null;
+        storySpeak([
+          "Victor: With the extinction of your miserable existence, restore those victims whom you have so diabolically murdered.",
+          "*He pulls out a gun.*",
+          "Victor: Farewell… my creation. The most human thing you’ve ever done was choose to spare me.",
+          "Ally: Bravery detected.",
+          "*A flash of black and white, followed by a gunshot.*"
+        ], () => {
+          basementDialogueActive = false;
+          dialogueBox.classList.add("hidden");
+          dialogueBox.classList.remove("end-scene");
+          showGameOver();
+        });
       }
     }
     if (basementActive) {
       draw(now);
+      if (basementDialogueActive) updateUI(now);
       requestAnimationFrame(animate);
       return;
     }
@@ -3416,6 +3599,10 @@ if (!room.collected && !room.absorbing) {
     groundHatchOpened = false;
     ceilingHatchOpened = false;
     basementActive = false;
+    basementTransition = null;
+    basementFadeOverlay.style.opacity = "0";
+    basementDialogueActive = false;
+    dialogueBox.classList.remove("end-scene");
     basementKillCompleted = false;
     basementEndingFrame = 0;
     basementEndingUntil = 0;
@@ -3554,7 +3741,145 @@ if (!room.collected && !room.absorbing) {
   });
 
   // KEYBOARD CONTROLS
+  function skipToBeforeHatch() {
+    const now = performance.now();
+
+    backgroundFrame = BG_HOLD;
+    backgroundFinished = true;
+    backgroundTime = 0;
+
+    basementActive = false;
+    basementTransition = null;
+    basementFadeOverlay.style.opacity = "0";
+    basementDialogueActive = false;
+    basementKillCompleted = false;
+    basementEndingFrame = 0;
+    basementEndingUntil = 0;
+    escapeMessageUntil = 0;
+    groundHatchOpened = false;
+    ceilingHatchOpened = false;
+    basementChoice.classList.add("hidden");
+    dialogueBox.classList.remove("end-scene");
+
+    victoryAt = null;
+    victoryModal.hidden = true;
+    victoryModal.style.display = "none";
+    gameWon = false;
+
+    for (const room of Object.values(rooms)) {
+      room.collected = true;
+      room.absorbing = false;
+      room.absorbStart = 0;
+    }
+
+    nodesCollected = 6;
+    totalNodes = 6;
+    level = 2;
+    finalNodeRevealed = true;
+    finalRevealAt = 0;
+    finalGlitchStart = now;
+    finalGlitchUntil = now + 2000;
+    nodeCounter.style.cssText = normalCounterStyle;
+    nodeCount.style.cssText = normalCountStyle;
+
+    leftDoorOpened = true;
+    rightDoorOpened = true;
+    leverPull = null;
+    leverProgress = leverRiddles.length;
+    leverFrames.fill(1);
+    cageOpeningAt = now - 4 * CAGE_FRAME_DURATION;
+    cageOpen = true;
+    leverFeedback = "";
+    leverFeedbackUntil = 0;
+    changeRoom("center");
+    playerX = 32;
+    playerY = 77;
+    facing = "right";
+    spriteMode = "idle";
+    resetSpriteAnimation();
+
+    storyPhase = "done";
+    storyLines = [];
+    storyNext = null;
+    tutorialStep = 2;
+    tutorialMoved = true;
+    verticalTutorialMoved = true;
+    verticalTutorialShownAt = null;
+    doorTutorialComplete = true;
+    secondGrowthPending = false;
+    secondGrowthFlashQueued = false;
+    secondGrowthFlashUntil = 0;
+    secondGrowthDone = true;
+    introStartedAt = null;
+    sprintUnlocked = true;
+    sprintTutorialPending = false;
+    postTutorialNodeHintRoom = null;
+
+    puzzleActive = false;
+    puzzleShapes = [];
+    draggedShape = null;
+    dragPointer = null;
+    jigsawActive = false;
+    jigsawPieces = [];
+    draggedJigsawPiece = null;
+    jigsawPointer = null;
+    jigsawSolvedAt = null;
+
+    simonActive = false;
+    simonSequence = [];
+    simonIndex = 0;
+    simonPhase = "watch";
+    simonUI.hidden = true;
+
+    rhythmActive = false;
+    rhythmWaiting = false;
+    rhythmIntro.style.display = "none";
+    rhythmUI.style.display = "none";
+    rhythmNotes = [];
+    rhythmNoteLayer.replaceChildren();
+    rhythmResult = "";
+
+    if (targetActive) {
+      canvas.style.cursor = targetCursorBefore;
+      canvas.style.touchAction = targetTouchBefore;
+    }
+    targetActive = false;
+    targetHUD.style.display = "none";
+    targets = [];
+    targetPointer = null;
+    targetMissUntil = 0;
+
+    canvas.style.cursor = "pointer";
+    canvas.style.touchAction = "";
+    nodeCount.textContent = "6";
+    nodeCount.nextSibling.textContent = "/7";
+    nodeCounter.classList.remove("hidden");
+    dialogueText.style.color = "";
+    dialogueText.textContent = "";
+    dialogueBox.classList.add("hidden");
+    gameUI.classList.remove("hidden");
+
+    message = "";
+    messageUntil = 0;
+    nextLevelAt = null;
+    alarmStartedAt = null;
+    exploreAfterAlarm = false;
+    alarmOverlay.style.opacity = "0";
+    lastTime = now;
+    keys.clear();
+  }
+
   window.addEventListener("keydown", event => {
+    if (event.code === "KeyU" && gameStarted && !gameWon) {
+      event.preventDefault();
+      if (!event.repeat) skipToBeforeHatch();
+      return;
+    }
+    if (basementTransition) {
+      event.preventDefault();
+      return;
+    }
+
     if (rhythmActive) {
       event.preventDefault();
       if (rhythmWaiting && event.code === "KeyE" && !event.repeat) {
@@ -3663,9 +3988,15 @@ if ((event.code === "KeyT" || event.code === "KeyY") && gameStarted && !gameWon)
     if (
       !gameStarted ||
       gameWon ||
-      basementActive ||
       nextLevelAt !== null
     ) {
+      return;
+    }
+    if (basementActive) {
+      if (basementDialogueActive && event.code === "KeyE") {
+        event.preventDefault();
+        if (!event.repeat) advanceStory();
+      }
       return;
     }
 
@@ -3744,14 +4075,17 @@ if ((event.code === "KeyT" || event.code === "KeyY") && gameStarted && !gameWon)
         !basementKillCompleted &&
         playerNearHatch(32, HEIGHT - 45)
       ) {
-        groundHatchOpened = true;
-        basementActive = true;
-        basementEndingFrame = 0;
-        basementEndingUntil = 0;
-        basementChoice.classList.remove("hidden");
-        keys.clear();
-        nodeCounter.classList.add("hidden");
-        dialogueBox.classList.add("hidden");
+        if (!groundHatchOpened) {
+          groundHatchOpened = true;
+        } else {
+          basementFadeOverlay.style.opacity = "0";
+          basementTransition = {
+            kind: "enter",
+            phase: "out",
+            startedAt: performance.now()
+          };
+          keys.clear();
+        }
       }
       keys.delete("Space");
       return;
