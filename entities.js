@@ -73,7 +73,7 @@
     </section>
     <section style="margin-bottom:2.5em">
       <h2 style="font-size:1.15em">Storyline and Dialogue</h2>
-      <p>Ammu Nair</p>
+      <p>Ammu Nair &amp; Frey Bremus</p>
     </section>
     <section style="margin-bottom:2.5em">
       <h2 style="font-size:1.15em">Literary Inspiration</h2>
