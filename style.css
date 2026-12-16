@@ -104,7 +104,8 @@ body {
 #skip-dialogue {
     position: absolute;
     right: 0;
-    bottom: calc(100% + 4px);
+    top: calc(100% + 4px);
+    bottom: auto;
     padding: 6px 8px;
     background: #101625;
     border: 2px solid #76b8dc;
@@ -124,6 +125,8 @@ body {
 }
 
 #dialogue-box.end-scene #skip-dialogue {
+    top: auto;
+    bottom: calc(100% + 4px);
     background: #080000;
     border-color: #e32636;
     color: #ff3030;
