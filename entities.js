@@ -64,7 +64,7 @@
       <p>Frey Bremus</p>
     </section>
     <section style="margin-bottom:2.5em">
-      <h2 style="font-size:1.15em">Storyline, Game Concept &amp; Puzzle Design</h2>
+      <h2 style="font-size:1.15em">Game Concept &amp; Puzzle Design</h2>
       <p>Ammu Nair, Raina Mariyam &amp; Frey Bremus</p>
     </section>
     <section style="margin-bottom:2.5em">
@@ -73,7 +73,7 @@
     </section>
     <section style="margin-bottom:2.5em">
       <h2 style="font-size:1.15em">Storyline and Dialogue</h2>
-      <p>Ammu Nair &amp; Frey Bremus</p>
+      <p>Ammu Nair</p>
     </section>
     <section style="margin-bottom:2.5em">
       <h2 style="font-size:1.15em">Literary Inspiration</h2>
