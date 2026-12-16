@@ -44,27 +44,67 @@
   const completedModalContent = victoryModal.innerHTML;
 
   document.getElementById("game-container").appendChild(victoryModal);
+  const creditsOverlay = document.createElement("div");
+  creditsOverlay.hidden = true;
+  creditsOverlay.setAttribute("role", "region");
+  creditsOverlay.setAttribute("aria-label", "Credits and references");
+  creditsOverlay.style.cssText =
+    "position:absolute;inset:0;z-index:40;display:none;overflow:hidden;background:#000;color:#ff3030;font-family:'Press Start 2P',monospace;text-align:center";
+  const creditsContent = document.createElement("div");
+  creditsContent.style.cssText =
+    "position:absolute;top:0;left:7%;width:86%;font-size:clamp(5px,1.1vw,12px);line-height:2.2";
+  creditsContent.innerHTML = `
+    <h1 style="font-size:1.6em;margin:0 0 2em">Credits and References</h1>
+    <section style="margin-bottom:2.5em">
+      <h2 style="font-size:1.15em">Programming &amp; Game Development</h2>
+      <p>Ammu Nair<br>Raina Mariyam</p>
+    </section>
+    <section style="margin-bottom:2.5em">
+      <h2 style="font-size:1.15em">Visual Art &amp; UI Design</h2>
+      <p>Frey Bremus</p>
+    </section>
+    <section style="margin-bottom:2.5em">
+      <h2 style="font-size:1.15em">Storyline, Game Concept &amp; Puzzle Design</h2>
+      <p>Ammu Nair, Raina Mariyam &amp; Frey Bremus</p>
+    </section>
+    <section style="margin-bottom:2.5em">
+      <h2 style="font-size:1.15em">AI-Assisted Development</h2>
+      <p>ChatGPT &amp; GitHub Copilot — brainstorming, debugging, code assistance</p>
+    </section>
+    <section style="margin-bottom:2.5em">
+      <h2 style="font-size:1.15em">Storyline and Dialogue</h2>
+      <p>Ammu Nair</p>
+    </section>
+    <section style="margin-bottom:2.5em">
+      <h2 style="font-size:1.15em">Literary Inspiration</h2>
+      <p>“The First Sally, or The Trap of Gargantius” from <em>The Cyberiad</em> by Stanisław Lem.</p>
+      <p><em>Frankenstein</em> by Mary Shelley</p>
+    </section>
+  `;
+  creditsOverlay.appendChild(creditsContent);
+  const skipCreditsButton = document.createElement("button");
+  skipCreditsButton.type = "button";
+  skipCreditsButton.textContent = "SKIP CREDITS";
+  skipCreditsButton.style.cssText =
+    "position:absolute;right:4%;bottom:4%;z-index:1;padding:.7em;background:#000;border:2px solid #ff3030;color:#ff3030;font-family:'Press Start 2P',monospace;font-size:clamp(5px,.8vw,10px);cursor:pointer";
+  creditsOverlay.appendChild(skipCreditsButton);
+  document.getElementById("game-container").appendChild(creditsOverlay);
+  const memoryCard = document.createElement("div");
+  memoryCard.hidden = true;
+  memoryCard.setAttribute("role", "status");
+  memoryCard.setAttribute("aria-live", "polite");
+  memoryCard.style.cssText =
+    "position:absolute;inset:0;z-index:35;display:none;flex-direction:column;align-items:center;justify-content:center;gap:8%;padding:8%;background:#071b3a;border:3px solid #3978c5;box-shadow:inset 0 0 0 3px #102e5c;color:#bde8ff;font-family:'Press Start 2P',monospace;text-align:center;line-height:1.8;opacity:0;transition:opacity 180ms ease";
+  const memoryCardTitle = document.createElement("h1");
+  memoryCardTitle.style.cssText = "margin:0;color:#72baff;font-size:clamp(14px,5cqw,40px)";
+  const memoryCardText = document.createElement("p");
+  memoryCardText.style.cssText = "margin:0;font-size:clamp(7px,1.3cqw,14px)";
+  const memoryCardPrompt = document.createElement("p");
+  memoryCardPrompt.textContent = "PRESS E TO CONTINUE";
+  memoryCardPrompt.style.cssText = "margin:0;color:#72baff;font-size:clamp(6px,1cqw,11px)";
+  memoryCard.append(memoryCardTitle, memoryCardText, memoryCardPrompt);
+  document.getElementById("game-container").appendChild(memoryCard);
   nodeCount.nextSibling.textContent = "/2";
-
-  victoryModal.addEventListener("click", event => {
-    if (
-      !(event.target instanceof Element) ||
-      !event.target.closest(".game-over-return")
-    ) {
-      return;
-    }
-
-    basementFadeOverlay.style.background = "#000";
-    basementFadeOverlay.style.opacity = "0";
-    gameStarted = false;
-    basementActive = false;
-    basementEndingUntil = 0;
-    basementChoice.classList.add("hidden");
-    victoryModal.hidden = true;
-    victoryModal.style.display = "none";
-    gameUI.classList.add("hidden");
-    canvas.dispatchEvent(new CustomEvent("hive:return-to-title"));
-  });
 
   const normalCounterStyle = nodeCounter.style.cssText;
   const normalCountStyle = nodeCount.style.cssText;
@@ -87,21 +127,6 @@
     victoryModal.style.display = "flex";
   }
 
-  function showGameOver() {
-    gameWon = true;
-    keys.clear();
-    basementChoice.classList.add("hidden");
-    victoryModal.setAttribute("aria-label", "Game over");
-    victoryModal.innerHTML = `
-      <div style="width:85%;padding:5%;background:#101625;border:3px solid #76b8dc;box-shadow:4px 4px 0 #080b12;line-height:1.8">
-        <h2 style="font-size:clamp(10px,2.5vw,32px)">GAME OVER</h2>
-        <button type="button" class="game-over-return">YOU DIED</button>
-      </div>
-    `;
-    victoryModal.hidden = false;
-    victoryModal.style.display = "flex";
-  }
-
   const WIDTH = 256;
   const HEIGHT = 128;
 
@@ -116,12 +141,18 @@
   const ENDING_FLASH_INTERVAL = 55;
   const ENDING_FADE_DURATION = 700;
   const ESCAPE_MESSAGE_DURATION = 3000;
+  const MEMORY_CARD_FADE_DURATION = 220;
 
   // PLAYER SPRITES
   const SPRITE_SIZE = 64;
   const SPRITE_COLUMNS = 8;
   const BIGGER_COLUMNS = 8;
   const RED_BIGGER_COLUMNS = 6;
+  const DEATH_CUTSCENE_FRAME_COUNT = 10;
+  const DEATH_CUTSCENE_FRAME_DURATION = 150;
+  const OUTSIDE_GLITCH_DURATION = 165;
+  const OUTSIDE_GLITCH_INTERVAL = 55;
+  const OUTSIDE_FADE_DURATION = 1200;
 
   // IDLE ANIMATIONS
   const IDLE_FRAMES = 7;
@@ -462,6 +493,10 @@
     "images/Red Bigger Player Sprite.png"
   );
 
+  const deathCutsceneSheet = loadImage(
+    "images/Death Cutscene.png"
+  );
+
   const roomSheet = loadImage(
     "images/Left and Right Node Room.png"
   );
@@ -621,8 +656,14 @@ const movingNodeSheet = loadImage(
         rhythmUI.style.display = "none";
         keys.clear();
         nodeCounter.classList.remove("hidden");
-        if (totalNodes >= 6) winGame();
-        else showMessage("Rhythm puzzle complete!");
+        showMemoryCard(
+          "LOVE",
+          "You see a memory of a group of friends sitting around a campfire. One of them plays the guitar while the others listen, sharing a moment of warmth and connection.",
+          () => {
+            if (totalNodes >= 6) winGame();
+            else if (level > 1) showMessage("Node collected!");
+          }
+        );
       }
       return;
     }
@@ -664,7 +705,7 @@ const movingNodeSheet = loadImage(
     rhythmButtons.forEach((button, lane) => {
       button.style.filter = flashing && lane === rhythmFlashLane ? "brightness(1.4)" : "none";
     });
-    rhythmStatus.textContent = rhythmResult === "success" ? "RHYTHM COMPLETE!" : rhythmResult === "retry" ? "TRY AGAIN!" : flashing ? rhythmFeedback : "GET READY!";
+    rhythmStatus.textContent = rhythmResult === "success" ? "" : rhythmResult === "retry" ? "TRY AGAIN!" : flashing ? rhythmFeedback : "GET READY!";
     rhythmStatus.style.color = rhythmResult === "success" || (!rhythmResult && flashing && rhythmFeedback === "NICE!") ? "#65d99b" : rhythmResult === "retry" || (flashing && rhythmFeedback === "MISS!") ? "#ff7777" : "#bde8ff";
   }
 
@@ -877,15 +918,19 @@ const movingNodeSheet = loadImage(
 
     nodeCounter.classList.remove("hidden");
 
-    if (totalNodes >= 6) {
-      leftDoorOpened = true;
-      rightDoorOpened = true;
-
-      winGame();
-
-    } else {
-      showMessage("Target puzzle complete!");
-    }
+    showMemoryCard(
+      "JUSTICE",
+      "You see a memory of a security guard risking his life as he tries to shoot at something...",
+      () => {
+        if (totalNodes >= 6) {
+          leftDoorOpened = true;
+          rightDoorOpened = true;
+          winGame();
+        } else {
+          if (level > 1) showMessage("Node collected!");
+        }
+      }
+    );
   }
 
   // CHECK TARGET CLICKS
@@ -1034,6 +1079,12 @@ const movingNodeSheet = loadImage(
 
   // GAME VARIABLES
   let gameStarted = false;
+  let creditsActive = false;
+  let creditsAnimation = null;
+  let memoryCardActive = false;
+  let memoryCardFading = false;
+  let memoryCardFadeUntil = 0;
+  let memoryCardNext = null;
   let currentRoom = "center";
   let groundHatchOpened = false;
   let ceilingHatchOpened = false;
@@ -1041,6 +1092,9 @@ const movingNodeSheet = loadImage(
   let basementTransition = null;
   let basementKillCompleted = false;
   let outsideScene = false;
+  let outsideSceneStartedAt = 0;
+  let outsidePullApartStartedAt = null;
+  let outsideFadeStartedAt = null;
   let escapePlayerStartY = 0;
   let basementEndingFrame = 0;
   let basementEndingUntil = 0;
@@ -1617,7 +1671,11 @@ const movingNodeSheet = loadImage(
     canvas.style.cursor = "pointer";
     canvas.style.touchAction = "";
     nodeCounter.classList.remove("hidden");
-    finishAbsorption(rooms.leftUpper);
+    showMemoryCard(
+      "CURIOSITY",
+      "You see a memory of an intern creating a new chemical, fascinated by her discovery and curious about what it might do.",
+      () => finishAbsorption(rooms.leftUpper)
+    );
   }
 
   // DRAG JIGSAW PIECES
@@ -1740,6 +1798,42 @@ const movingNodeSheet = loadImage(
   function showMessage(text) {
     message = text;
     messageUntil = performance.now() + 4000;
+  }
+
+  function showMemoryCard(title, text, next) {
+    memoryCardActive = true;
+    memoryCardFading = false;
+    memoryCardFadeUntil = 0;
+    memoryCardNext = next;
+    memoryCardTitle.textContent = title;
+    memoryCardText.textContent = text;
+    memoryCard.hidden = false;
+    memoryCard.style.display = "flex";
+    memoryCard.style.opacity = "0";
+    dialogueBox.classList.add("hidden");
+    nodeCounter.classList.add("hidden");
+    keys.clear();
+    requestAnimationFrame(() => {
+      if (memoryCardActive) memoryCard.style.opacity = "1";
+    });
+  }
+
+  function dismissMemoryCard() {
+    if (!memoryCardActive || memoryCardFading) return;
+    memoryCardFading = true;
+    memoryCardFadeUntil = performance.now() + MEMORY_CARD_FADE_DURATION;
+    memoryCard.style.opacity = "0";
+  }
+
+  function finishMemoryCard() {
+    const next = memoryCardNext;
+    memoryCardActive = false;
+    memoryCardFading = false;
+    memoryCardNext = null;
+    memoryCard.hidden = true;
+    memoryCard.style.display = "none";
+    memoryCard.style.opacity = "0";
+    if (next) next();
   }
 
   function renderStoryDialogue(now) {
@@ -2438,6 +2532,9 @@ ctx.drawImage(
       return;
     }
 
+    const grayscale = outsideFadeStartedAt === null ? 0 : 1;
+    ctx.save();
+    ctx.filter = `grayscale(${grayscale})`;
     ctx.drawImage(outsideBackground, 0, 0, WIDTH, HEIGHT);
     if (hatchSheet.complete && hatchSheet.naturalWidth) {
       ctx.imageSmoothingEnabled = false;
@@ -2453,7 +2550,33 @@ ctx.drawImage(
         64
       );
     }
-    drawPlayer(now);
+    if (!deathCutsceneSheet.complete || !deathCutsceneSheet.naturalWidth) {
+      drawPlayer(now);
+      ctx.restore();
+      return;
+    }
+
+    const elapsed = outsidePullApartStartedAt === null
+      ? now - outsideSceneStartedAt
+      : now - outsidePullApartStartedAt;
+    const animationFrame = outsidePullApartStartedAt === null
+      ? Math.floor(elapsed / DEATH_CUTSCENE_FRAME_DURATION) % DEATH_CUTSCENE_FRAME_COUNT
+      : DEATH_CUTSCENE_FRAME_COUNT + Math.min(
+        DEATH_CUTSCENE_FRAME_COUNT - 1,
+        Math.floor(elapsed / DEATH_CUTSCENE_FRAME_DURATION)
+      );
+    ctx.drawImage(
+      deathCutsceneSheet,
+      (animationFrame % DEATH_CUTSCENE_FRAME_COUNT) * SPRITE_SIZE,
+      Math.floor(animationFrame / DEATH_CUTSCENE_FRAME_COUNT) * SPRITE_SIZE,
+      SPRITE_SIZE,
+      SPRITE_SIZE,
+      Math.round(playerX),
+      Math.round(playerY),
+      SPRITE_SIZE,
+      SPRITE_SIZE
+    );
+    ctx.restore();
   }
 
   // RESET CURRENT ANIMATION
@@ -2730,7 +2853,15 @@ ctx.drawImage(
     if (totalNodes >= 6) {
       leftDoorOpened = true;
       rightDoorOpened = true;
-      winGame();
+      if (room === rooms.rightLower) {
+        showMemoryCard(
+          "FEAR",
+          "You see a memory of a man who locked himself inside a cage to protect himself.",
+          () => winGame()
+        );
+      } else {
+        winGame();
+      }
       return;
     }
 
@@ -2754,7 +2885,13 @@ ctx.drawImage(
       messageUntil = 0;
     }
 
-    if (level > 1) {
+    if (room === rooms.rightLower) {
+      showMemoryCard(
+        "FEAR",
+        "You see a memory of a man who locked himself inside a cage to protect himself.",
+        () => showMessage("Node collected!")
+      );
+    } else if (totalNodes > 2 && totalNodes < 6) {
       showMessage("Node collected!");
 
     }
@@ -3592,6 +3729,9 @@ if (!room.collected && !room.absorbing) {
 
   function finishOutsideTransition() {
     outsideScene = true;
+    outsideSceneStartedAt = performance.now();
+    outsidePullApartStartedAt = null;
+    outsideFadeStartedAt = null;
     playerX = (WIDTH - SPRITE_SIZE) / 2 - 8;
     playerY = HEIGHT - SPRITE_SIZE;
     spriteMode = "idle";
@@ -3614,6 +3754,7 @@ if (!room.collected && !room.absorbing) {
     ], () => {
       basementDialogueActive = false;
       dialogueBox.classList.add("hidden");
+      outsidePullApartStartedAt = performance.now();
     });
   }
 
@@ -3704,7 +3845,7 @@ if (!room.collected && !room.absorbing) {
       endingFlashUntil = 0;
       basementFadeOverlay.style.background = "#000";
       basementFadeOverlay.style.opacity = "1";
-      showGameOver();
+      startCredits();
       return;
     }
 
@@ -3722,6 +3863,56 @@ if (!room.collected && !room.absorbing) {
     );
   }
 
+  function finishCredits() {
+    if (!creditsActive) return;
+
+    creditsActive = false;
+    if (creditsAnimation) {
+      creditsAnimation.onfinish = null;
+      creditsAnimation.cancel();
+      creditsAnimation = null;
+    }
+    creditsOverlay.hidden = true;
+    creditsOverlay.style.display = "none";
+    gameStarted = false;
+    basementActive = false;
+    basementEndingUntil = 0;
+    basementChoice.classList.add("hidden");
+    gameUI.classList.add("hidden");
+    basementFadeOverlay.style.opacity = "0";
+    canvas.dispatchEvent(new CustomEvent("hive:return-to-title"));
+  }
+
+  function startCredits() {
+    if (creditsActive) return;
+
+    creditsActive = true;
+    gameWon = true;
+    keys.clear();
+    gameUI.classList.add("hidden");
+    basementChoice.classList.add("hidden");
+    victoryModal.hidden = true;
+    victoryModal.style.display = "none";
+    creditsOverlay.hidden = false;
+    creditsOverlay.style.display = "block";
+
+    const viewportHeight = creditsOverlay.clientHeight;
+    const contentHeight = creditsContent.scrollHeight;
+    const travelDistance = viewportHeight + contentHeight;
+    const scrollDuration = travelDistance / 28 * 1000;
+    creditsAnimation = creditsContent.animate([
+      { transform: `translateY(${viewportHeight}px)` },
+      { transform: `translateY(${-contentHeight}px)` }
+    ], {
+      duration: scrollDuration,
+      easing: "linear"
+    });
+
+    creditsAnimation.onfinish = finishCredits;
+  }
+
+  skipCreditsButton.addEventListener("click", finishCredits);
+
   // GAME LOOP
   function animate(now) {
     if (victoryAt !== null && now >= victoryAt) {
@@ -3735,6 +3926,18 @@ if (!room.collected && !room.absorbing) {
       finalGlitchUntil = now + 2000;
     }
     if (!gameStarted) return;
+    if (memoryCardActive) {
+      if (memoryCardFading && now >= memoryCardFadeUntil) {
+        finishMemoryCard();
+      } else {
+        requestAnimationFrame(animate);
+        return;
+      }
+    }
+    if (creditsActive) {
+      requestAnimationFrame(animate);
+      return;
+    }
     if (basementTransition) {
       updateBasementTransition(now);
       if (basementTransition?.phase === "out") {
@@ -3745,6 +3948,44 @@ if (!room.collected && !room.absorbing) {
       }
     }
     if (outsideScene) {
+      const pullApartStartedAt = outsidePullApartStartedAt;
+      const fadeStartDelay =
+        DEATH_CUTSCENE_FRAME_DURATION * (DEATH_CUTSCENE_FRAME_COUNT - 1);
+      if (
+        pullApartStartedAt !== null &&
+        outsideFadeStartedAt === null &&
+        now >= pullApartStartedAt + fadeStartDelay
+      ) {
+        outsideFadeStartedAt = pullApartStartedAt + fadeStartDelay;
+        basementFadeOverlay.style.background = "#000";
+        basementFadeOverlay.style.opacity = "0";
+      }
+      if (outsideFadeStartedAt !== null) {
+        const transitionElapsed = now - outsideFadeStartedAt;
+        if (transitionElapsed < OUTSIDE_GLITCH_DURATION) {
+          const flash = Math.floor(
+            transitionElapsed / OUTSIDE_GLITCH_INTERVAL
+          );
+          basementFadeOverlay.style.background = flash % 2 === 0 ? "#fff" : "#000";
+          basementFadeOverlay.style.opacity = "1";
+        } else {
+          const progress = Math.min(
+            1,
+            (transitionElapsed - OUTSIDE_GLITCH_DURATION) / OUTSIDE_FADE_DURATION
+          );
+          const shade = Math.round(255 * (1 - progress));
+          basementFadeOverlay.style.background = `rgb(${shade}, ${shade}, ${shade})`;
+          basementFadeOverlay.style.opacity = "1";
+        }
+        if (
+          transitionElapsed >=
+          OUTSIDE_GLITCH_DURATION + OUTSIDE_FADE_DURATION
+        ) {
+          startCredits();
+          requestAnimationFrame(animate);
+          return;
+        }
+      }
       updateSprite(Math.min((now - lastTime) / 1000, 0.05));
       lastTime = now;
       draw(now);
@@ -3807,7 +4048,16 @@ if (!room.collected && !room.absorbing) {
     ceilingHatchOpened = false;
     basementActive = false;
     basementTransition = null;
+    memoryCardActive = false;
+    memoryCardFading = false;
+    memoryCardFadeUntil = 0;
+    memoryCardNext = null;
+    memoryCard.hidden = true;
+    memoryCard.style.display = "none";
     outsideScene = false;
+    outsideSceneStartedAt = 0;
+    outsidePullApartStartedAt = null;
+    outsideFadeStartedAt = null;
     escapePlayerStartY = 0;
     endingFlashStartedAt = 0;
     endingFlashUntil = 0;
@@ -3961,6 +4211,9 @@ if (!room.collected && !room.absorbing) {
     basementActive = false;
     basementTransition = null;
     outsideScene = false;
+    outsideSceneStartedAt = 0;
+    outsidePullApartStartedAt = null;
+    outsideFadeStartedAt = null;
     escapePlayerStartY = 0;
     endingFlashStartedAt = 0;
     endingFlashUntil = 0;
@@ -4083,6 +4336,12 @@ if (!room.collected && !room.absorbing) {
   }
 
   window.addEventListener("keydown", event => {
+    if (memoryCardActive) {
+      event.preventDefault();
+      if (!event.repeat && event.code === "KeyE") dismissMemoryCard();
+      return;
+    }
+
     if (outsideScene) {
       if (basementDialogueActive && event.code === "KeyE") {
         event.preventDefault();
