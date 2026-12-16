@@ -1805,10 +1805,19 @@ const movingNodeSheet = loadImage(
   }
 
   function showMemoryCard(title, text, next) {
+    const guiltTheme = title === "Guilt.";
     memoryCardActive = true;
     memoryCardFading = false;
     memoryCardFadeUntil = 0;
     memoryCardNext = next;
+    memoryCard.style.backgroundColor = guiltTheme ? "#080000" : "#071b3a";
+    memoryCard.style.borderColor = guiltTheme ? "#e32636" : "#3978c5";
+    memoryCard.style.boxShadow = guiltTheme
+      ? "inset 0 0 0 3px #4a1018"
+      : "inset 0 0 0 3px #102e5c";
+    memoryCard.style.color = guiltTheme ? "#ff3030" : "#bde8ff";
+    memoryCardTitle.style.color = guiltTheme ? "#ff3030" : "#72baff";
+    memoryCardPrompt.style.color = guiltTheme ? "#ff3030" : "#72baff";
     memoryCardTitle.textContent = title;
     memoryCardText.textContent = text;
     memoryCard.hidden = false;
