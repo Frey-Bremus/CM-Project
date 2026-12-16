@@ -1270,6 +1270,7 @@ const movingNodeSheet = loadImage(
   let jigsawDragOffsetX = 0;
   let jigsawDragOffsetY = 0;
   let jigsawSolvedAt = null;
+  let jigsawAlphaPixels = null;
 
   const JIGSAW_COLUMNS = 6;
   const JIGSAW_ROWS = 3;
@@ -1652,6 +1653,50 @@ const movingNodeSheet = loadImage(
     );
   }
 
+  function prepareJigsawAlphaPixels() {
+    if (jigsawAlphaPixels) return true;
+    if (!jigsawPiecesSheet.complete || !jigsawPiecesSheet.naturalWidth) return false;
+
+    const pixelCanvas = document.createElement("canvas");
+    pixelCanvas.width = jigsawPiecesSheet.naturalWidth;
+    pixelCanvas.height = jigsawPiecesSheet.naturalHeight;
+    const pixelCtx = pixelCanvas.getContext("2d");
+    if (!pixelCtx) {
+      console.error("Could not read jigsaw piece pixels for hit testing.");
+      return false;
+    }
+
+    pixelCtx.drawImage(jigsawPiecesSheet, 0, 0);
+    jigsawAlphaPixels = pixelCtx.getImageData(
+      0,
+      0,
+      pixelCanvas.width,
+      pixelCanvas.height
+    ).data;
+    return true;
+  }
+
+  function isJigsawPieceAtPointer(piece, pointer) {
+    const left = piece.x - JIGSAW_PIECE_WIDTH / 2;
+    const top = piece.y - JIGSAW_PIECE_HEIGHT / 2;
+    const localX = Math.floor(pointer.x - left);
+    const localY = Math.floor(pointer.y - top);
+    if (
+      localX < 0 ||
+      localX >= JIGSAW_PIECE_WIDTH ||
+      localY < 0 ||
+      localY >= JIGSAW_PIECE_HEIGHT
+    ) {
+      return false;
+    }
+
+    const sourceX = (piece.index % JIGSAW_COLUMNS) * JIGSAW_SOURCE_TILE;
+    const sourceY = Math.floor(piece.index / JIGSAW_COLUMNS) * JIGSAW_SOURCE_TILE;
+    const pixelIndex =
+      ((sourceY + localY) * jigsawPiecesSheet.naturalWidth + sourceX + localX) * 4 + 3;
+    return jigsawAlphaPixels[pixelIndex] > 0;
+  }
+
   function completeJigsawPuzzle() {
     jigsawActive = false;
     jigsawSolvedAt = null;
@@ -1671,15 +1716,13 @@ const movingNodeSheet = loadImage(
 
     event.preventDefault();
     const pointer = getPuzzlePointer(event);
+    if (!prepareJigsawAlphaPixels()) return;
 
     for (let i = jigsawPieces.length - 1; i >= 0; i--) {
       const piece = jigsawPieces[i];
       if (piece.placed) continue;
 
-      if (
-        Math.abs(pointer.x - piece.x) <= JIGSAW_PIECE_WIDTH / 2 &&
-        Math.abs(pointer.y - piece.y) <= JIGSAW_PIECE_HEIGHT / 2
-      ) {
+      if (isJigsawPieceAtPointer(piece, pointer)) {
         draggedJigsawPiece = piece;
         jigsawPointer = event.pointerId;
         jigsawDragOffsetX = pointer.x - piece.x;
