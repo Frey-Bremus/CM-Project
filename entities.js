@@ -54,10 +54,6 @@
       return;
     }
 
-    endingGunshotAudio?.pause();
-    if (endingGunshotAudio) endingGunshotAudio.currentTime = 0;
-    endingShotPending = false;
-    endingShotAt = 0;
     basementFadeOverlay.style.background = "#000";
     basementFadeOverlay.style.opacity = "0";
     gameStarted = false;
@@ -119,14 +115,13 @@
   const ENDING_FLASH_DURATION = 110;
   const ENDING_FLASH_INTERVAL = 55;
   const ENDING_FADE_DURATION = 700;
-  const SPARE_GUNSHOT_AUDIO_START_TIME = 0; // Seconds into the cropped clip when E is pressed.
-  const SPARE_GUNSHOT_TRANSITION_DELAY = 0; // Seconds after E; matches the cropped shot.
   const ESCAPE_MESSAGE_DURATION = 3000;
 
   // PLAYER SPRITES
   const SPRITE_SIZE = 64;
   const SPRITE_COLUMNS = 8;
   const BIGGER_COLUMNS = 8;
+  const RED_BIGGER_COLUMNS = 6;
 
   // IDLE ANIMATIONS
   const IDLE_FRAMES = 7;
@@ -451,12 +446,20 @@
     "images/Basement.png"
   );
 
+  const outsideBackground = loadImage(
+    "images/Outside.png"
+  );
+
   const playerSheet = loadImage(
     "images/Player Sprite.png"
   );
 
   const biggerPlayerSheet = loadImage(
     "images/Bigger Player Sprite.png"
+  );
+
+  const redBiggerPlayerSheet = loadImage(
+    "images/Red Bigger Player Sprite.png"
   );
 
   const roomSheet = loadImage(
@@ -515,9 +518,6 @@ const movingNodeSheet = loadImage(
   let rhythmFeedbackUntil = 0;
   let rhythmResult = "";
   let rhythmResultAt = 0;
-  let rhythmAudio;
-
-
   // HTML rhythm overlay (no canvas drawing required).
   const rhythmUI = document.createElement("div");
   rhythmUI.id = "rhythm-puzzle";
@@ -588,25 +588,6 @@ const movingNodeSheet = loadImage(
     nodeCounter.classList.add("hidden");
   }
 
-  function rhythmTone(lane) {
-    try {
-      const Audio = window.AudioContext || window.webkitAudioContext;
-      if (!Audio) return;
-      rhythmAudio ||= new Audio();
-      if (rhythmAudio.state === "suspended") rhythmAudio.resume().catch(() => {});
-      const t = rhythmAudio.currentTime;
-      const osc = rhythmAudio.createOscillator();
-      const gain = rhythmAudio.createGain();
-      osc.type = "triangle";
-      osc.frequency.value = [261.63, 329.63, 392, 523.25][lane];
-      gain.gain.setValueAtTime(0.07, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
-      osc.connect(gain).connect(rhythmAudio.destination);
-      osc.start(t);
-      osc.stop(t + 0.17);
-    } catch (_) { /* Audio is optional. */ }
-  }
-
   function handleRhythmClick(lane) {
     if (!rhythmActive || rhythmWaiting || rhythmResult) return;
     rhythmFlashLane = lane;
@@ -619,7 +600,6 @@ const movingNodeSheet = loadImage(
       note.state = "hit";
       rhythmHits++;
       rhythmFeedback = "NICE!";
-      rhythmTone(lane);
       if (rhythmHits >= RHYTHM_PASS) {
         rhythmResult = "success";
         rhythmResultAt = now;
@@ -1060,14 +1040,12 @@ const movingNodeSheet = loadImage(
   let basementActive = false;
   let basementTransition = null;
   let basementKillCompleted = false;
+  let outsideScene = false;
+  let escapePlayerStartY = 0;
   let basementEndingFrame = 0;
   let basementEndingUntil = 0;
   let endingFlashStartedAt = 0;
   let endingFlashUntil = 0;
-  let endingShotPending = false;
-  let endingShotAt = 0;
-  const endingGunshotAudio = new Audio("audio/spare-gunshot.wav");
-  endingGunshotAudio.preload = "auto";
   let escapeMessageUntil = 0;
   let victoryAt = null;
 
@@ -1124,9 +1102,7 @@ const movingNodeSheet = loadImage(
 
   // TUTORIAL VARIABLES
   let storyPhase = "intro";
-  let secondGrowthPending = false;
   let secondGrowthFlashUntil = 0;
-  let secondGrowthFlashQueued = false;
   let secondGrowthDone = false;
   const INTRO_WAIT_DURATION = 3000;
   let introStartedAt = null;
@@ -1771,6 +1747,7 @@ const movingNodeSheet = loadImage(
     const line = storyLines[0];
     const isNarration = line.startsWith("*") && line.endsWith("*");
     const isAllyResponse = line.startsWith("Ally:");
+    const isOutsideDialogue = outsideScene && basementDialogueActive;
     const text = isNarration ? line.slice(1, -1) : line;
     const count = storyLineRevealed
       ? text.length
@@ -1801,12 +1778,14 @@ const movingNodeSheet = loadImage(
     fragment.append("\n[E to continue]");
 
     dialogueBox.style.cssText = normalDialogueStyle;
-    dialogueText.style.color = isAllyResponse ? "#ff3030" : "";
+    dialogueText.style.color = isOutsideDialogue
+      ? isNarration ? "#ff3030" : isAllyResponse ? "#72d9ff" : ""
+      : isAllyResponse ? "#ff3030" : "";
     dialogueText.style.whiteSpace = "pre-line";
     if (isAllyResponse) {
-      dialogueBox.style.background = "#080000";
-      dialogueBox.style.borderColor = "#e32636";
-      dialogueBox.style.color = "#ff3030";
+      dialogueBox.style.background = isOutsideDialogue ? "#101625" : "#080000";
+      dialogueBox.style.borderColor = isOutsideDialogue ? "#76b8dc" : "#e32636";
+      dialogueBox.style.color = isOutsideDialogue ? "#72d9ff" : "#ff3030";
     }
     dialogueText.replaceChildren(fragment);
     dialogueBox.classList.remove("hidden");
@@ -1943,24 +1922,6 @@ const movingNodeSheet = loadImage(
       dialogueBox.style.cssText = normalDialogueStyle;
       dialogueText.style.color = "";
     }
-    if (secondGrowthPending) {
-      if (secondGrowthFlashQueued) {
-        secondGrowthFlashQueued = false;
-        secondGrowthFlashUntil = now + 500;
-      }
-      dialogueBox.style.cssText = normalDialogueStyle;
-      dialogueText.style.color = "";
-      if (now < secondGrowthFlashUntil) {
-        dialogueBox.style.background = "#080000";
-        dialogueBox.style.borderColor = "#e32636";
-        dialogueBox.style.color = "#ff3030";
-        dialogueText.style.color = "#ff3030";
-      }
-      dialogueText.textContent = "Press E to grow.";
-      dialogueBox.classList.remove("hidden");
-      return;
-    }
-
     if (sprintTutorialPending) {
       dialogueText.textContent = "SPRINT UNLOCKED! Hold SHIFT while moving to sprint.";
       dialogueBox.classList.remove("hidden");
@@ -2426,16 +2387,20 @@ ctx.drawImage(
   }
 
   // DRAW PLAYER
-  function drawPlayer() {
+  function drawPlayer(now) {
     const bigger = isBigger();
+    const useRedBigger = bigger &&
+      useRedRoomArtwork(now) &&
+      redBiggerPlayerSheet.complete &&
+      redBiggerPlayerSheet.naturalWidth;
 
-    const sheet = bigger
-      ? biggerPlayerSheet
-      : playerSheet;
+    const sheet = useRedBigger
+      ? redBiggerPlayerSheet
+      : bigger ? biggerPlayerSheet : playerSheet;
 
-    const columns = bigger
-      ? BIGGER_COLUMNS
-      : SPRITE_COLUMNS;
+    const columns = useRedBigger
+      ? RED_BIGGER_COLUMNS
+      : bigger ? BIGGER_COLUMNS : SPRITE_COLUMNS;
 
     if (!sheet.complete || !sheet.naturalWidth) {
       return;
@@ -2466,6 +2431,29 @@ ctx.drawImage(
     );
 
     ctx.restore();
+  }
+
+  function drawOutsideScene(now) {
+    if (!outsideBackground.complete || !outsideBackground.naturalWidth) {
+      return;
+    }
+
+    ctx.drawImage(outsideBackground, 0, 0, WIDTH, HEIGHT);
+    if (hatchSheet.complete && hatchSheet.naturalWidth) {
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(
+        hatchSheet,
+        64,
+        0,
+        64,
+        64,
+        (WIDTH - 64) / 2,
+        HEIGHT - 45,
+        64,
+        64
+      );
+    }
+    drawPlayer(now);
   }
 
   // RESET CURRENT ANIMATION
@@ -2721,8 +2709,8 @@ ctx.drawImage(
     nodeCount.textContent = totalNodes;
 
     if (storyPhase === "done" && totalNodes === 4 && !secondGrowthDone) {
-      secondGrowthPending = true;
-      secondGrowthFlashQueued = true;
+      secondGrowthDone = true;
+      secondGrowthFlashUntil = performance.now() + 500;
     }
 
     // START RHYTHM PUZZLE AFTER TOP-RIGHT NODE
@@ -3429,6 +3417,11 @@ if (!room.collected && !room.absorbing) {
 
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
 
+    if (outsideScene) {
+      drawOutsideScene(now);
+      return;
+    }
+
     if (basementActive) {
       if (
         basementBackground.complete &&
@@ -3481,7 +3474,7 @@ if (!room.collected && !room.absorbing) {
       currentRoom !== "center" ||
       backgroundFinished
     ) {
-      drawPlayer();
+      drawPlayer(now);
       drawAbsorption(now);
     }
   }
@@ -3584,6 +3577,46 @@ if (!room.collected && !room.absorbing) {
     basementEndingFrame = 0;
   }
 
+  function startOutsideTransition(now) {
+    keys.clear();
+    escapePlayerStartY = playerY;
+    setSpriteMode("up");
+    basementFadeOverlay.style.background = "#000";
+    basementFadeOverlay.style.opacity = "0";
+    basementTransition = {
+      kind: "escape",
+      phase: "out",
+      startedAt: now
+    };
+  }
+
+  function finishOutsideTransition() {
+    outsideScene = true;
+    playerX = (WIDTH - SPRITE_SIZE) / 2 - 8;
+    playerY = HEIGHT - SPRITE_SIZE;
+    spriteMode = "idle";
+    spriteFrame = 0;
+    idleTime = 0;
+    keys.clear();
+    dialogueBox.classList.add("hidden");
+    nodeCounter.classList.add("hidden");
+  }
+
+  function startOutsideDialogue() {
+    basementDialogueActive = true;
+    storyLines = [];
+    storyNext = null;
+    storySpeak([
+      "*You crawl out of your prison and emerge into a deserted landscape. As the sun sets, you think back on the memory of your creator. You finally understand the emotion you weren’t able to identify earlier.*",
+      "Ally: Guilt.",
+      "*You finally learn what it means to be human.*",
+      "Ally: Commence shutdown operation."
+    ], () => {
+      basementDialogueActive = false;
+      dialogueBox.classList.add("hidden");
+    });
+  }
+
   function startKillEndingDialogue() {
     basementDialogueActive = true;
     dialogueBox.classList.add("end-scene");
@@ -3617,6 +3650,12 @@ if (!room.collected && !room.absorbing) {
 
     if (transition.phase === "out") {
       basementFadeOverlay.style.opacity = String(progress);
+      if (transition.kind === "escape") {
+        playerY = escapePlayerStartY - (escapePlayerStartY + SPRITE_SIZE) * progress;
+        spriteFrame = BIGGER_UP_START +
+          Math.floor((now - transition.startedAt) / IDLE_DURATION) %
+          (BIGGER_UP_END - BIGGER_UP_START + 1);
+      }
       if (progress >= 1) {
         if (transition.kind === "enter") {
           basementActive = true;
@@ -3627,6 +3666,8 @@ if (!room.collected && !room.absorbing) {
           nodeCounter.classList.add("hidden");
         } else if (transition.kind === "ending") {
           basementEndingFrame = transition.frame;
+        } else if (transition.kind === "escape") {
+          finishOutsideTransition();
         } else {
           finishKillEnding(now);
         }
@@ -3643,20 +3684,10 @@ if (!room.collected && !room.absorbing) {
         startBasementDialogue();
       } else if (transition.kind === "ending") {
         basementEndingUntil = now + BASEMENT_ENDING_DURATION;
+      } else if (transition.kind === "escape") {
+        startOutsideDialogue();
       }
     }
-  }
-
-  function startGunshotSound() {
-    basementDialogueActive = false;
-    dialogueBox.classList.add("hidden");
-    dialogueBox.classList.remove("end-scene");
-    endingGunshotAudio.currentTime = SPARE_GUNSHOT_AUDIO_START_TIME;
-    endingShotPending = true;
-    endingShotAt = performance.now() + SPARE_GUNSHOT_TRANSITION_DELAY * 1000;
-    endingGunshotAudio.play().catch(error => {
-      console.error("Could not play the spare-ending gunshot sound.", error);
-    });
   }
 
   function startGunshotFlash(now) {
@@ -3713,9 +3744,13 @@ if (!room.collected && !room.absorbing) {
         return;
       }
     }
-    if (endingShotPending && now >= endingShotAt) {
-      endingShotPending = false;
-      startGunshotFlash(now);
+    if (outsideScene) {
+      updateSprite(Math.min((now - lastTime) / 1000, 0.05));
+      lastTime = now;
+      draw(now);
+      if (basementDialogueActive) updateUI(now);
+      requestAnimationFrame(animate);
+      return;
     }
     updateGunshotFlash(now);
     if (basementActive && basementEndingUntil && now >= basementEndingUntil) {
@@ -3733,7 +3768,10 @@ if (!room.collected && !room.absorbing) {
           "Victor: Farewell… my creation. The most human thing you’ve ever done was choose to spare me.",
           "Ally: Bravery detected."
         ], () => {
-          startGunshotSound();
+          basementDialogueActive = false;
+          dialogueBox.classList.add("hidden");
+          dialogueBox.classList.remove("end-scene");
+          startGunshotFlash(performance.now());
         });
       }
     }
@@ -3769,12 +3807,10 @@ if (!room.collected && !room.absorbing) {
     ceilingHatchOpened = false;
     basementActive = false;
     basementTransition = null;
+    outsideScene = false;
+    escapePlayerStartY = 0;
     endingFlashStartedAt = 0;
     endingFlashUntil = 0;
-    endingShotPending = false;
-    endingShotAt = 0;
-    endingGunshotAudio.pause();
-    endingGunshotAudio.currentTime = 0;
     basementFadeOverlay.style.background = "#000";
     basementFadeOverlay.style.opacity = "0";
     basementDialogueActive = false;
@@ -3879,8 +3915,6 @@ if (!room.collected && !room.absorbing) {
     canvas.style.cursor = "pointer";
 
     storyPhase = "intro";
-    secondGrowthPending = false;
-    secondGrowthFlashQueued = false;
     secondGrowthFlashUntil = 0;
     secondGrowthDone = false;
     introStartedAt = null;
@@ -3926,12 +3960,10 @@ if (!room.collected && !room.absorbing) {
 
     basementActive = false;
     basementTransition = null;
+    outsideScene = false;
+    escapePlayerStartY = 0;
     endingFlashStartedAt = 0;
     endingFlashUntil = 0;
-    endingShotPending = false;
-    endingShotAt = 0;
-    endingGunshotAudio.pause();
-    endingGunshotAudio.currentTime = 0;
     basementFadeOverlay.style.background = "#000";
     basementFadeOverlay.style.opacity = "0";
     basementDialogueActive = false;
@@ -3989,8 +4021,6 @@ if (!room.collected && !room.absorbing) {
     verticalTutorialMoved = true;
     verticalTutorialShownAt = null;
     doorTutorialComplete = true;
-    secondGrowthPending = false;
-    secondGrowthFlashQueued = false;
     secondGrowthFlashUntil = 0;
     secondGrowthDone = true;
     introStartedAt = null;
@@ -4053,6 +4083,14 @@ if (!room.collected && !room.absorbing) {
   }
 
   window.addEventListener("keydown", event => {
+    if (outsideScene) {
+      if (basementDialogueActive && event.code === "KeyE") {
+        event.preventDefault();
+        if (!event.repeat) advanceStory();
+      }
+      return;
+    }
+
     if (event.code === "KeyU" && gameStarted && !gameWon) {
       event.preventDefault();
       if (!event.repeat) skipToBeforeHatch();
@@ -4148,8 +4186,6 @@ if ((event.code === "KeyT" || event.code === "KeyY") && gameStarted && !gameWon)
     exploreAfterAlarm = false;
     alarmOverlay.style.opacity = "0";
     Object.assign(rooms.leftLower, { nodeX: 205, nodeY: HEIGHT - 16, nodeVelocityY: undefined, nodeRunDirection: 1, collected: false, absorbing: false });
-    secondGrowthPending = false;
-    secondGrowthFlashQueued = false;
     secondGrowthFlashUntil = 0;
     secondGrowthDone = true;
     sprintUnlocked = true;
@@ -4186,17 +4222,6 @@ if ((event.code === "KeyT" || event.code === "KeyY") && gameStarted && !gameWon)
           }
         }
       }
-      return;
-    }
-
-    if (secondGrowthPending && event.code === "KeyE") {
-      event.preventDefault();
-      if (event.repeat || secondGrowthFlashQueued || performance.now() < secondGrowthFlashUntil) return;
-      secondGrowthPending = false;
-      secondGrowthDone = true;
-      resetSpriteAnimation();
-      message = "";
-      messageUntil = 0;
       return;
     }
 
@@ -4259,7 +4284,11 @@ if ((event.code === "KeyT" || event.code === "KeyY") && gameStarted && !gameWon)
       ) {
         ceilingHatchOpened = true;
         keys.delete("Space");
-        victoryAt = performance.now() + 500;
+        if (basementKillCompleted) {
+          startOutsideTransition(performance.now());
+        } else {
+          victoryAt = performance.now() + 500;
+        }
       } else if (
         !basementKillCompleted &&
         playerNearHatch(32, HEIGHT - 45)
