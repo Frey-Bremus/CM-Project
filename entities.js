@@ -64,7 +64,7 @@
       <p>Frey Bremus</p>
     </section>
     <section style="margin-bottom:2.5em">
-      <h2 style="font-size:1.15em">Storyline, Game Concept &amp; Puzzle Design</h2>
+      <h2 style="font-size:1.15em">Game Concept &amp; Puzzle Design</h2>
       <p>Ammu Nair, Raina Mariyam &amp; Frey Bremus</p>
     </section>
     <section style="margin-bottom:2.5em">
@@ -72,7 +72,11 @@
       <p>ChatGPT &amp; GitHub Copilot — brainstorming, debugging, code assistance</p>
     </section>
     <section style="margin-bottom:2.5em">
-      <h2 style="font-size:1.15em">Storyline and Dialogue</h2>
+      <h2 style="font-size:1.15em">Storyline</h2>
+      <p>Frey Bremus &amp; Ammu Nair</p>
+    </section>
+    <section style="margin-bottom:2.5em">
+      <h2 style="font-size:1.15em">Dialogue</h2>
       <p>Ammu Nair</p>
     </section>
     <section style="margin-bottom:2.5em">
