@@ -3732,7 +3732,7 @@ if (!room.collected && !room.absorbing) {
     outsideSceneStartedAt = performance.now();
     outsidePullApartStartedAt = null;
     outsideFadeStartedAt = null;
-    playerX = (WIDTH - SPRITE_SIZE) / 2 - 8;
+    playerX = (WIDTH - SPRITE_SIZE) / 2;
     playerY = HEIGHT - SPRITE_SIZE;
     spriteMode = "idle";
     spriteFrame = 0;
@@ -3747,8 +3747,7 @@ if (!room.collected && !room.absorbing) {
     storyLines = [];
     storyNext = null;
     storySpeak([
-      "*You crawl out of your prison and emerge into a deserted landscape. As the sun sets, you think back on the memory of your creator. You finally understand the emotion you weren’t able to identify earlier.*",
-      "Ally: Guilt.",
+      "*You crawl out of your prison and emerge into a deserted landscape. As the sun sets, you think back on the memory of your creator.*",
       "*You finally learn what it means to be human.*",
       "Ally: Commence shutdown operation."
     ], () => {
@@ -3770,13 +3769,19 @@ if (!room.collected && !room.absorbing) {
       basementDialogueActive = false;
       dialogueBox.classList.add("hidden");
       dialogueBox.classList.remove("end-scene");
-      basementFadeOverlay.style.background = "#000";
-      basementFadeOverlay.style.opacity = "0";
-      basementTransition = {
-        kind: "kill-exit",
-        phase: "out",
-        startedAt: performance.now()
-      };
+      showMemoryCard(
+        "Guilt.",
+        "You see a memory of Victor at the funeral of his daughter, Ally. As you witness his grief, you finally understand the guilt you feel for killing him.",
+        () => {
+          basementFadeOverlay.style.background = "#000";
+          basementFadeOverlay.style.opacity = "0";
+          basementTransition = {
+            kind: "kill-exit",
+            phase: "out",
+            startedAt: performance.now()
+          };
+        }
+      );
     });
   }
 
