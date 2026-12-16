@@ -296,6 +296,45 @@ body {
     box-shadow: 3px 3px 0 #080b12;
     color: #bde8ff;
     text-align: center;
+    animation: basement-choice-glitch 2s steps(1, end) infinite;
+}
+
+@keyframes basement-choice-glitch {
+    0%, 82%, 88%, 94%, 100% {
+        background: #101625;
+        border-color: #76b8dc;
+        box-shadow: 3px 3px 0 #080b12;
+        color: #bde8ff;
+        transform: translateX(0);
+        clip-path: inset(0);
+        text-shadow: none;
+    }
+
+    83%, 85%, 89%, 91% {
+        background: #080000;
+        border-color: #e32636;
+        box-shadow: 3px 3px 0 #4a1018;
+        color: #ff3030;
+        transform: translateX(2px);
+        clip-path: inset(0 0 68% 0);
+        text-shadow: -2px 0 #76b8dc, 2px 0 #e32636;
+    }
+
+    84%, 90% {
+        background: #101625;
+        border-color: #76b8dc;
+        box-shadow: 3px 3px 0 #080b12;
+        color: #bde8ff;
+        transform: translateX(-2px);
+        clip-path: inset(42% 0 30% 0);
+        text-shadow: 2px 0 #e32636, -2px 0 #76b8dc;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .basement-choice-panel {
+        animation: none;
+    }
 }
 
 .basement-choice-panel p {

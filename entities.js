@@ -105,6 +105,8 @@
   const BG_DURATION = 60;
   const BASEMENT_ENDING_DURATION = 500;
   const BASEMENT_FADE_DURATION = 700;
+  const ENDING_FLASH_DURATION = 450;
+  const ENDING_FLASH_INTERVAL = 55;
   const ESCAPE_MESSAGE_DURATION = 3000;
 
   // PLAYER SPRITES
@@ -591,6 +593,99 @@ const movingNodeSheet = loadImage(
     } catch (_) { /* Audio is optional. */ }
   }
 
+  function playGunshotSound() {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) {
+      console.error("Web Audio is unavailable; the gunshot effect could not play.");
+      return;
+    }
+
+    rhythmAudio ||= new Audio();
+    if (rhythmAudio.state === "suspended") {
+      rhythmAudio.resume().catch(error => {
+        console.error("Could not resume audio for the gunshot effect.", error);
+      });
+    }
+
+    const context = rhythmAudio;
+    const startAt = context.currentTime + 0.12;
+    const duration = 0.2;
+    const buffer = context.createBuffer(
+      1,
+      Math.floor(context.sampleRate * duration),
+      context.sampleRate
+    );
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) {
+      samples[i] = (Math.random() * 2 - 1) * (1 - i / samples.length);
+    }
+
+    const noise = context.createBufferSource();
+    noise.buffer = buffer;
+    const filter = context.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(2800, startAt);
+    const noiseGain = context.createGain();
+    noiseGain.gain.setValueAtTime(0.55, startAt);
+    noiseGain.gain.exponentialRampToValueAtTime(0.001, startAt + duration);
+    noise.connect(filter).connect(noiseGain).connect(context.destination);
+    noise.start(startAt);
+    noise.stop(startAt + duration);
+
+    const impact = context.createOscillator();
+    impact.type = "sine";
+    impact.frequency.setValueAtTime(110, startAt);
+    impact.frequency.exponentialRampToValueAtTime(38, startAt + 0.14);
+    const impactGain = context.createGain();
+    impactGain.gain.setValueAtTime(0.4, startAt);
+    impactGain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.16);
+    impact.connect(impactGain).connect(context.destination);
+    impact.start(startAt);
+    impact.stop(startAt + 0.17);
+  }
+
+  function playEndingRumble() {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) {
+      console.error("Web Audio is unavailable; the ending rumble could not play.");
+      return;
+    }
+
+    rhythmAudio ||= new Audio();
+    if (rhythmAudio.state === "suspended") {
+      rhythmAudio.resume().catch(error => {
+        console.error("Could not resume audio for the ending rumble.", error);
+      });
+    }
+
+    const context = rhythmAudio;
+    const startAt = context.currentTime + 0.02;
+    const duration = 0.9;
+    const buffer = context.createBuffer(
+      1,
+      Math.floor(context.sampleRate * duration),
+      context.sampleRate
+    );
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) {
+      const fadeIn = Math.min(1, i / (context.sampleRate * 0.06));
+      samples[i] = (Math.random() * 2 - 1) * fadeIn * (1 - i / samples.length);
+    }
+
+    const noise = context.createBufferSource();
+    noise.buffer = buffer;
+    const filter = context.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(220, startAt);
+    filter.frequency.exponentialRampToValueAtTime(80, startAt + duration);
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0.25, startAt);
+    gain.gain.exponentialRampToValueAtTime(0.001, startAt + duration);
+    noise.connect(filter).connect(gain).connect(context.destination);
+    noise.start(startAt);
+    noise.stop(startAt + duration);
+  }
+
   function handleRhythmClick(lane) {
     if (!rhythmActive || rhythmWaiting || rhythmResult) return;
     rhythmFlashLane = lane;
@@ -1046,6 +1141,8 @@ const movingNodeSheet = loadImage(
   let basementKillCompleted = false;
   let basementEndingFrame = 0;
   let basementEndingUntil = 0;
+  let endingFlashStartedAt = 0;
+  let endingFlashUntil = 0;
   let escapeMessageUntil = 0;
   let victoryAt = null;
 
@@ -1797,6 +1894,22 @@ const movingNodeSheet = loadImage(
       dialogueBox.style.color = "#ff3030";
       dialogueText.style.color = "#ff3030";
       dialogueText.textContent = "PRESS SPACE TO BREAK THE HATCH";
+      dialogueBox.classList.remove("hidden");
+      return;
+    }
+
+    if (
+      totalNodes >= 7 &&
+      currentRoom === "center" &&
+      !ceilingHatchOpened &&
+      playerNearHatch((WIDTH - 64) / 2, -29)
+    ) {
+      dialogueBox.style.cssText = normalDialogueStyle;
+      dialogueBox.style.background = "#080000";
+      dialogueBox.style.borderColor = "#e32636";
+      dialogueBox.style.color = "#ff3030";
+      dialogueText.style.color = "#ff3030";
+      dialogueText.textContent = "PRESS SPACE TO INTERACT";
       dialogueBox.classList.remove("hidden");
       return;
     }
@@ -3477,6 +3590,40 @@ if (!room.collected && !room.absorbing) {
     });
   }
 
+  function finishKillEnding(now) {
+    totalNodes = 7;
+    nodesCollected = 7;
+    finalNodeRevealed = true;
+    finalRevealAt = 0;
+    basementKillCompleted = true;
+    escapeMessageUntil = now + ESCAPE_MESSAGE_DURATION;
+    basementActive = false;
+    basementEndingFrame = 0;
+  }
+
+  function startKillEndingDialogue() {
+    basementDialogueActive = true;
+    dialogueBox.classList.add("end-scene");
+    storyLines = [];
+    storyNext = null;
+    storySpeak([
+      "Victor: Humanity will endure.",
+      "Victor: I’m sorry… my darling daughter..."
+    ], () => {
+      basementDialogueActive = false;
+      dialogueBox.classList.add("hidden");
+      dialogueBox.classList.remove("end-scene");
+      basementFadeOverlay.style.background = "#000";
+      basementFadeOverlay.style.opacity = "0";
+      basementTransition = {
+        kind: "kill-exit",
+        phase: "out",
+        startedAt: performance.now()
+      };
+      playEndingRumble();
+    });
+  }
+
   function updateBasementTransition(now) {
     if (!basementTransition) return;
 
@@ -3496,8 +3643,10 @@ if (!room.collected && !room.absorbing) {
           basementChoice.classList.add("hidden");
           dialogueBox.classList.add("hidden");
           nodeCounter.classList.add("hidden");
-        } else {
+        } else if (transition.kind === "ending") {
           basementEndingFrame = transition.frame;
+        } else {
+          finishKillEnding(now);
         }
         basementTransition = { ...transition, phase: "in", startedAt: now };
       }
@@ -3510,10 +3659,37 @@ if (!room.collected && !room.absorbing) {
       basementTransition = null;
       if (transition.kind === "enter") {
         startBasementDialogue();
-      } else {
+      } else if (transition.kind === "ending") {
         basementEndingUntil = now + BASEMENT_ENDING_DURATION;
       }
     }
+  }
+
+  function startGunshotFlash() {
+    basementDialogueActive = false;
+    dialogueBox.classList.add("hidden");
+    dialogueBox.classList.remove("end-scene");
+    endingFlashStartedAt = performance.now();
+    endingFlashUntil = endingFlashStartedAt + ENDING_FLASH_DURATION;
+    basementFadeOverlay.style.background = "#fff";
+    basementFadeOverlay.style.opacity = "1";
+    playGunshotSound();
+  }
+
+  function updateGunshotFlash(now) {
+    if (!endingFlashUntil) return;
+    if (now >= endingFlashUntil) {
+      endingFlashStartedAt = 0;
+      endingFlashUntil = 0;
+      basementFadeOverlay.style.background = "#000";
+      basementFadeOverlay.style.opacity = "0";
+      showGameOver();
+      return;
+    }
+
+    const flash = Math.floor((now - endingFlashStartedAt) / ENDING_FLASH_INTERVAL);
+    basementFadeOverlay.style.background = flash % 2 === 0 ? "#fff" : "#000";
+    basementFadeOverlay.style.opacity = "1";
   }
 
   // GAME LOOP
@@ -3538,17 +3714,11 @@ if (!room.collected && !room.absorbing) {
         return;
       }
     }
+    updateGunshotFlash(now);
     if (basementActive && basementEndingUntil && now >= basementEndingUntil) {
       basementEndingUntil = 0;
       if (basementEndingFrame === 2) {
-        totalNodes = 7;
-        nodesCollected = 7;
-        finalNodeRevealed = true;
-        finalRevealAt = 0;
-        basementKillCompleted = true;
-        escapeMessageUntil = now + ESCAPE_MESSAGE_DURATION;
-        basementActive = false;
-        basementEndingFrame = 0;
+        startKillEndingDialogue();
       } else {
         basementDialogueActive = true;
         dialogueBox.classList.add("end-scene");
@@ -3558,13 +3728,9 @@ if (!room.collected && !room.absorbing) {
           "Victor: With the extinction of your miserable existence, restore those victims whom you have so diabolically murdered.",
           "*He pulls out a gun.*",
           "Victor: Farewell… my creation. The most human thing you’ve ever done was choose to spare me.",
-          "Ally: Bravery detected.",
-          "*A flash of black and white, followed by a gunshot.*"
+          "Ally: Bravery detected."
         ], () => {
-          basementDialogueActive = false;
-          dialogueBox.classList.add("hidden");
-          dialogueBox.classList.remove("end-scene");
-          showGameOver();
+          startGunshotFlash();
         });
       }
     }
@@ -3600,6 +3766,9 @@ if (!room.collected && !room.absorbing) {
     ceilingHatchOpened = false;
     basementActive = false;
     basementTransition = null;
+    endingFlashStartedAt = 0;
+    endingFlashUntil = 0;
+    basementFadeOverlay.style.background = "#000";
     basementFadeOverlay.style.opacity = "0";
     basementDialogueActive = false;
     dialogueBox.classList.remove("end-scene");
@@ -3750,6 +3919,9 @@ if (!room.collected && !room.absorbing) {
 
     basementActive = false;
     basementTransition = null;
+    endingFlashStartedAt = 0;
+    endingFlashUntil = 0;
+    basementFadeOverlay.style.background = "#000";
     basementFadeOverlay.style.opacity = "0";
     basementDialogueActive = false;
     basementKillCompleted = false;
